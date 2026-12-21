@@ -12,7 +12,8 @@
     "vercel-build": "node scripts/migrate.mjs && nuxt build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "test:sites": "playwright test && tsx e2e/report.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -28,8 +29,10 @@
     "tailwindcss": "^4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
     "typescript": "^5",
     "vitest": "^5.1.2",
     "vue-tsc": "^3"

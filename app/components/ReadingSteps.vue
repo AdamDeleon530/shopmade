@@ -6,7 +6,7 @@ defineProps<{ steps: ReadingStep[] }>()
 
 <template>
   <ol class="grid gap-3.5" aria-label="Progress">
-    <li v-for="s in steps" :key="s.label" class="grid grid-cols-[24px_minmax(0,1fr)] gap-3 items-start">
+    <li :data-state="s.state" v-for="s in steps" :key="s.label" class="grid grid-cols-[24px_minmax(0,1fr)] gap-3 items-start">
       <span
         class="mt-0.5 grid size-[22px] place-items-center rounded-full text-[12px] font-bold"
         :class="{
