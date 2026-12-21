@@ -7,11 +7,12 @@ Built with Nuxt 4, Nuxt UI 4 and Tailwind 4.
 ## Run it
 
 ```bash
-npm install
-npm run dev        # http://localhost:3000
-npm test           # unit tests (Vitest)
-npm run typecheck
-npm run build && npm run preview
+pnpm install
+pnpm dev           # http://localhost:3000
+pnpm test          # unit tests (Vitest)
+pnpm typecheck
+pnpm build && pnpm preview
+pnpm test:sites    # real-store Playwright run (see e2e/)
 ```
 
 Try it locally: open `http://localhost:3000/https://www.some-store.com/products/some-table`.
