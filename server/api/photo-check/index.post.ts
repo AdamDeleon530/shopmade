@@ -19,7 +19,6 @@ interface Body {
 }
 
 const MAX_PHOTOS = 4
-const inches = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 400
 
 /** POST /api/photo-check -> PhotoCheck (signed-in users; daily limit) */
 export default defineEventHandler(async (event): Promise<PhotoCheck> => {
@@ -65,16 +64,12 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
     throw createError({ statusCode: 422, statusMessage: sourceUrl ? 'We couldn\'t download this store\'s photos. Upload screenshots instead.' : 'Add at least one photo.' })
   }
 
-  // Size first: the readers never estimate overall dimensions.
-  if (!dims) {
-    const s = body?.size
-    if (s && inches(s.width) && inches(s.depth) && inches(s.height)) {
-      dims = { width: { value: s.width, source: 'user' }, depth: { value: s.depth, source: 'user' }, height: { value: s.height, source: 'user' } }
-    }
-  }
-  ctx.sizeLine = sizeLine(dims, dims?.width?.source === 'user' ? 'from the customer' : 'from the listing')
+  // Size first: the readers never estimate overall dimensions. Store numbers win; the customer fills gaps.
+  dims = mergeDims(dims, body?.size)
+  const fromUser = dims && [dims.width, dims.depth, dims.height].some(d => d?.source === 'user')
+  ctx.sizeLine = sizeLine(dims, fromUser ? 'from the listing and the customer' : 'from the listing')
   if (!ctx.sizeLine && !ctx.sizingObject) {
-    throw createError({ statusCode: 422, statusMessage: 'Add a rough size, or tell us about something in the photo with a known size.' })
+    throw createError({ statusCode: 422, statusMessage: 'Add the width, depth and height (rough inches are fine), or tell us about something in the photo with a known size.' })
   }
 
   const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 90_000 })

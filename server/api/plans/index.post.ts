@@ -12,12 +12,6 @@ interface Body {
   answers?: PhotoAnswers
 }
 
-const okInches = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 400
-const userDims = (s: Body['size']): ProductDimensions | undefined =>
-  s && okInches(s.width) && okInches(s.depth) && okInches(s.height)
-    ? { width: { value: s.width, source: 'user' }, depth: { value: s.depth, source: 'user' }, height: { value: s.height, source: 'user' } }
-    : undefined
-
 /** POST /api/plans -> saves (or updates) a plan for the signed-in user */
 export default defineEventHandler(async (event) => {
   const { user } = await requireUserSession(event)
@@ -45,11 +39,11 @@ export default defineEventHandler(async (event) => {
     product = await cachedListing(event, url)
     if (product.blocked && !check) throw createError({ statusCode: 422, statusMessage: 'We could not read that store page. Run a photo check with screenshots first.' })
     sourceUrl = url
-    dims = product.dims ?? check?.dims ?? userDims(body.size)
+    dims = mergeDims(product.dims, body.size) ?? check?.dims ?? undefined
   } else if (check) {
     sourceUrl = `upload:${check.id}`
     product = { url: '', store: 'Your photos', title: check.result.item, photos: [], materials: [], sources: [] }
-    dims = check.dims ?? userDims(body?.size)
+    dims = check.dims ?? mergeDims(undefined, body?.size)
   } else {
     throw createError({ statusCode: 400, statusMessage: 'Paste a product link or run a photo check first.' })
   }

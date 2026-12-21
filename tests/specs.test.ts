@@ -49,3 +49,17 @@ describe('singleInches', () => {
     expect(singleInches('17', 'in')).toBe(17)
   })
 })
+
+import { mergeDims } from '../shared/utils/mergeDims'
+
+describe('mergeDims', () => {
+  const listing = { width: { value: 84, source: 'listing' as const }, height: { value: 30, source: 'listing' as const } }
+  it('keeps store numbers and fills the gap from the customer', () => {
+    const d = mergeDims(listing, { width: 999, depth: 40, height: 1 })
+    expect([d?.width, d?.depth, d?.height]).toEqual([{ value: 84, source: 'listing' }, { value: 40, source: 'user' }, { value: 30, source: 'listing' }])
+  })
+  it('is undefined until all three are known', () => {
+    expect(mergeDims(listing, {})).toBeUndefined()
+    expect(mergeDims(undefined, { width: 10, depth: 'x', height: 5 })).toBeUndefined()
+  })
+})

@@ -17,8 +17,14 @@ const { data: product, status, error, refresh } = await useFetch<Product>('/api/
 
 // Ask for the size when the listing doesn't give it (never guess from the photo first)
 const askSize = reactive({ width: undefined as number | undefined, depth: undefined as number | undefined, height: undefined as number | undefined })
-const hasDims = computed(() => !!product.value?.dims)
+// The listing counts as giving the size only when it has all three numbers
+const hasDims = computed(() => !!(product.value?.dims?.width && product.value.dims.depth && product.value.dims.height))
+const missingDims = computed(() => (['width', 'depth', 'height'] as const).filter(k => !product.value?.dims?.[k]))
 const userDimsDone = computed(() => !!(askSize.width && askSize.depth && askSize.height))
+// Pre-fill whatever the store did list
+watch(() => product.value?.dims, (d) => {
+  for (const k of ['width', 'depth', 'height'] as const) if (d?.[k] && !askSize[k]) askSize[k] = d[k]!.value
+}, { immediate: true })
 
 // Photo check (signed-in; needs the size first)
 const check = ref<PhotoCheck>()
@@ -51,7 +57,7 @@ const steps = computed<Step[]>(() => {
       ? { label: 'Store dimensions found', state: 'done', detail: p.dims?.orderAssumed ? 'Listed without labels, read as width × depth × height. Check it below.' : undefined }
       : userDimsDone.value
         ? { label: 'Size from you', state: 'done' }
-        : { label: 'We need the size', state: 'problem', detail: 'This page doesn\'t list dimensions.' },
+        : { label: 'We need the size', state: 'problem', detail: missingDims.value.length < 3 ? `The store doesn't list the ${missingDims.value.join(' or ')}.` : 'This page doesn\'t list dimensions.' },
     checking.value
       ? { label: 'Two readers checking the photos', state: 'now', detail: 'Each reads them on its own, then we compare. About 30 seconds.' }
       : checkError.value
@@ -203,9 +209,13 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           </details>
 
           <!-- Size question when the listing has none -->
-          <form v-if="product && !product.blocked && !product.dims" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
+          <form v-if="product && !product.blocked && !hasDims" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
             <h2 class="stamp text-[22px]">How big is it, roughly?</h2>
-            <p class="mt-1 text-[15px] text-graphite">This page doesn't list a size. A rough answer in inches is fine; we never guess sizes from the photo alone.</p>
+            <p class="mt-1 text-[15px] text-graphite">
+              <template v-if="missingDims.length < 3">The store lists part of the size; add the {{ missingDims.join(' and ') }}.</template>
+              <template v-else>This page doesn't list a size.</template>
+              A rough answer in inches is fine; we never guess sizes from the photo alone.
+            </p>
             <div class="mt-4 grid grid-cols-3 gap-3">
               <UFormField label="Width" name="w"><UInput v-model.number="askSize.width" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
               <UFormField label="Depth" name="d"><UInput v-model.number="askSize.depth" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
