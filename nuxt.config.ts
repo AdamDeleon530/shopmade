@@ -23,6 +23,9 @@ export default defineNuxtConfig({
     photoModel: 'claude-sonnet-5-5',
     // Photo checks per user per 24 hours (each check is three model calls)
     photoChecksPerDay: 20,
+    // Visitors who haven't signed in, and the whole site (links already checked are free)
+    photoChecksPerVisitor: 5,
+    photoChecksSiteCap: 300,
     // New diagram reads (cached ones are free): per visitor and for the whole site, per 24 hours
     diagramReadsPerDay: 15,
     diagramReadsSiteCap: 500,

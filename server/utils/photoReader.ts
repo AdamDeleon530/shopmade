@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk'
-import type { Confidence, OpenQuestion, PartReading, PhotoReading } from '../../shared/types/photoCheck'
+import type { Confidence, Decision, OpenQuestion, PartReading, PhotoReading } from '../../shared/types/photoCheck'
 import type { LoadedImage } from './safeFetch'
 import { askTool } from './askTool'
 
@@ -252,4 +252,61 @@ export function normalizeCombined(input: any) {
 export function sizeLine(d?: { width?: { value: number }, depth?: { value: number }, height?: { value: number } }, from = 'from the listing') {
   if (!d?.width || !d.depth || !d.height) return undefined
   return `${d.width.value} x ${d.depth.value} x ${d.height.value} in (W x D x H), ${from}`
+}
+
+// ---------- Reviewer: answers the questions so the customer doesn't have to ----------
+
+const REVIEWER_RULES = `You are the reviewer. Two readers described these product photos and left some questions open.
+Answer every question yourself so the customer gets a finished plan without being asked.
+
+${BUILDER}
+
+For each question:
+- Look at the photos again. If any photo shows the answer, pick that option and say which photo and what in it shows it.
+- If no photo can settle it, pick the option that is simplest to build with home-center stock and still looks like the photo,
+  and say that the photos don't show it.
+- Answer with one of the given options, copied exactly. Never answer "Not sure".`
+
+const reviewTool: Anthropic.Tool = {
+  name: 'record_decisions',
+  description: 'Record an answer for every question.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      decisions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            answer: { type: 'string' },
+            reason: { type: 'string', description: 'One short sentence, pointing at a photo when it shows the answer' },
+            fromPhoto: { type: 'boolean', description: 'true when a photo shows the answer; false when you chose the simplest build' }
+          },
+          required: ['id', 'answer', 'reason', 'fromPhoto']
+        }
+      }
+    },
+    required: ['decisions']
+  }
+}
+
+export async function reviewQuestions(client: Anthropic, model: string, images: LoadedImage[], questions: OpenQuestion[], parts: PartReading[], ctx: ReadingContext): Promise<Decision[]> {
+  if (!questions.length) return []
+  const content: Anthropic.ContentBlockParam[] = images.map(img => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } }))
+  content.push({ type: 'text', text: `${contextText(ctx, images.length, images.map((_, i) => i + 1))}\n\nParts the readers agreed on:\n${JSON.stringify(parts)}\n\nQuestions:\n${JSON.stringify(questions.map(q => ({ id: q.id, question: q.question, options: q.options.filter(o => o !== NOT_SURE), why: q.why })))}` })
+  const input = await askTool(client, { model, max_tokens: 2000, system: REVIEWER_RULES, tools: [reviewTool], messages: [{ role: 'user', content }] }, reviewTool.name)
+  return normalizeDecisions(input, questions)
+}
+
+/** Every question gets exactly one decision with a real option; anything off becomes "simplest" with the first option. */
+export function normalizeDecisions(input: any, questions: OpenQuestion[]): Decision[] {
+  const given = new Map<string, any>(arr(input?.decisions).map((d: any) => [String(d?.id), d]))
+  return questions.map((q) => {
+    const real = q.options.filter(o => o !== NOT_SURE)
+    const d = given.get(q.id)
+    const answer = real.find(o => o.toLowerCase() === str(d?.answer, 80).toLowerCase())
+    if (!answer) return { id: q.id, answer: real[0]!, reason: 'The photos don\'t settle this, so we chose the simplest build.', by: 'simplest' as const }
+    return { id: q.id, answer, reason: str(d?.reason, 200) || 'Chosen by the reviewer.', by: d?.fromPhoto ? 'reviewer' as const : 'simplest' as const }
+  })
 }

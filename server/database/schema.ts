@@ -2,6 +2,7 @@ import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizz
 import type { Product, ProductDimensions } from '#shared/types/product'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 import type { DiagramReading } from '#shared/types/diagram'
+import type { DesignSpec, Tier } from '#shared/types/plan'
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -30,14 +31,26 @@ export const diagramReads = pgTable('diagram_reads', {
 /** Every photo check run, kept for the plan and as the daily usage count. */
 export const photoChecks = pgTable('photo_checks', {
   id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  /** Signed-in user who ran it, or null for visitors (checks of store links are shared by everyone) */
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** User id or hashed IP, for daily limits */
+  requester: text('requester').notNull().default(''),
   /** Store page the photos came from; null for uploaded photos */
   sourceUrl: text('source_url'),
   result: jsonb('result').$type<PhotoCheck>().notNull(),
   dims: jsonb('dims').$type<ProductDimensions>(),
   model: text('model').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-}, t => [index('photo_checks_user_idx').on(t.userId, t.createdAt)])
+}, t => [index('photo_checks_user_idx').on(t.userId, t.createdAt), index('photo_checks_source_idx').on(t.sourceUrl, t.createdAt), index('photo_checks_requester_idx').on(t.requester, t.createdAt)])
+
+/** Designs written from a photo check, its answers and the size; shared by everyone with the same inputs */
+export const designs = pgTable('designs', {
+  key: text('key').primaryKey(),
+  checkId: uuid('check_id').references(() => photoChecks.id, { onDelete: 'cascade' }),
+  /** { spec, sizeEstimated } or { unsupported, reason } */
+  spec: jsonb('spec').$type<{ spec: DesignSpec, sizeEstimated: boolean } | { unsupported: true, reason: string }>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+})
 
 /** A saved plan: the product it came from, the size we used, and (later) the 3D model and drawings. */
 export const plans = pgTable('plans', {
@@ -52,6 +65,8 @@ export const plans = pgTable('plans', {
   dims: jsonb('dims').$type<ProductDimensions>(),
   checkId: uuid('check_id').references(() => photoChecks.id, { onDelete: 'set null' }),
   answers: jsonb('answers').$type<PhotoAnswers>(),
+  spec: jsonb('spec').$type<DesignSpec>(),
+  tier: text('tier').$type<Tier>(),
   status: text('status', { enum: ['draft', 'checking', 'ready'] }).notNull().default('draft'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()

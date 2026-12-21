@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 import type { ProductDimensions } from '#shared/types/product'
+import type { DesignResult, Tier } from '#shared/types/plan'
+import { buildPlan } from '#shared/utils/engine/plan'
 
-definePageMeta({ middleware: 'auth' })
+// No sign-in needed to check photos; saving asks for it
 useSeoMeta({ title: 'Plans from your photos', robots: 'noindex' })
 
 const route = useRoute()
@@ -17,7 +19,7 @@ const item = ref('')
 const size = reactive({ width: undefined as number | undefined, depth: undefined as number | undefined, height: undefined as number | undefined })
 const sizingObject = ref('')
 const sizeGiven = computed(() => !!(size.width && size.depth && size.height))
-const ready = computed(() => photos.value.length > 0 && (sizeGiven.value || sizingObject.value.trim().length > 3))
+const ready = computed(() => photos.value.length > 0)
 
 const check = ref<PhotoCheck>()
 const answers = ref<PhotoAnswers>({})
@@ -26,8 +28,18 @@ const checking = ref(false)
 const error = ref('')
 const saving = ref(false)
 const savedId = ref<string>()
+const design = ref<DesignResult>()
+const designing = ref(false)
+const designError = ref('')
+const tier = ref<Tier>('mid')
+const spec = computed(() => (design.value && 'spec' in design.value ? design.value.spec : undefined))
+const plan = computed(() => {
+  if (!spec.value) return undefined
+  try { return buildPlan(spec.value, tier.value) } catch (e) { console.error(e); return undefined }
+})
+const sizeBody = () => (sizeGiven.value ? { ...size } : undefined)
 
-// Reopen a saved check from My plans
+// Reopen a check: from My plans, or back from sign-in with the photos already checked
 if (typeof route.query.check === 'string') {
   const { data } = await useFetch(`/api/photo-check/${route.query.check}`)
   if (data.value) {
@@ -35,6 +47,7 @@ if (typeof route.query.check === 'string') {
     answers.value = data.value.answers ?? {}
     savedDims.value = data.value.dims
     savedId.value = data.value.planId
+    if (data.value.tier) tier.value = data.value.tier
   }
 }
 
@@ -58,10 +71,13 @@ async function run() {
   try {
     check.value = await $fetch<PhotoCheck>('/api/photo-check', {
       method: 'POST',
-      timeout: 125_000,
-      body: { url: from.value, images: photos.value, item: item.value || undefined, size: sizeGiven.value ? { ...size } : undefined, sizingObject: sizingObject.value || undefined }
+      timeout: 150_000,
+      body: { url: from.value, images: photos.value, item: item.value || undefined, size: sizeBody(), sizingObject: sizingObject.value || undefined }
     })
     answers.value = {}
+    // Keep the check in the address so a refresh or sign-in comes back to it
+    await navigateTo({ query: { ...route.query, check: check.value.id } }, { replace: true })
+    await runDesign()
   } catch (e: any) {
     error.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
   } finally {
@@ -69,13 +85,52 @@ async function run() {
   }
 }
 
+let seq = 0
+async function runDesign() {
+  if (!check.value) return
+  const mine = ++seq
+  designing.value = true
+  designError.value = ''
+  try {
+    const res = await $fetch<DesignResult>('/api/design', { method: 'POST', timeout: 90_000, body: { checkId: check.value.id, answers: answers.value, size: sizeBody() } })
+    if (mine === seq) design.value = res
+  } catch (e: any) {
+    if (mine === seq) designError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
+  } finally {
+    if (mine === seq) designing.value = false
+  }
+}
+
+const { loggedIn } = useUserSession()
+const resumeSave = ref(false)
+onMounted(() => {
+  const r = readResumeHash(window.location.hash)
+  if (r) {
+    history.replaceState(history.state, '', window.location.pathname + window.location.search)
+    if (r.size) Object.assign(size, r.size)
+    resumeSave.value = r.then === 'save' && loggedIn.value
+  }
+  if (check.value && !design.value) runDesign()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  watch([() => JSON.stringify(answers.value), () => JSON.stringify(sizeBody())], () => {
+    if (!check.value) return
+    clearTimeout(timer)
+    timer = setTimeout(runDesign, 700)
+  })
+})
+watch([plan, resumeSave], () => { if (resumeSave.value && plan.value && !designing.value) { resumeSave.value = false; save() } })
+
 async function save() {
   if (!check.value) return
+  if (!loggedIn.value) {
+    const back = `${route.path}?${new URLSearchParams({ ...(from.value ? { from: from.value } : {}), check: check.value.id })}`
+    return navigateTo(`/sign-in?redirect=${encodeURIComponent(back + buildResumeHash({ then: 'save', size: sizeBody() }))}`)
+  }
   saving.value = true
   try {
     const res = await $fetch<{ id: string }>('/api/plans', {
       method: 'POST',
-      body: { url: from.value, checkId: check.value.id, answers: answers.value, size: sizeGiven.value ? { ...size } : undefined }
+      body: { url: from.value, checkId: check.value.id, answers: answers.value, size: sizeBody(), spec: spec.value, tier: tier.value }
     })
     savedId.value = res.id
     toast.add({ title: 'Plan saved', description: 'Find it any time under My plans.', actions: [{ label: 'My plans', to: '/plans' }] })
@@ -85,7 +140,6 @@ async function save() {
     saving.value = false
   }
 }
-const canSave = computed(() => !!check.value && (sizeGiven.value || !!savedDims.value || !!from.value))
 </script>
 
 <template>
@@ -97,7 +151,7 @@ const canSave = computed(() => !!check.value && (sizeGiven.value || !!savedDims.
       <p v-if="store" class="text-[15px] text-graphite">{{ store }}</p>
       <h1 class="stamp text-[44px] leading-[1.02]">{{ store ? 'Screenshots of the listing' : 'Plans from your photos' }}</h1>
       <p class="mt-3 max-w-[60ch] text-graphite">
-        {{ store ? 'Take screenshots of the product photos (and the size, if it\'s listed). We read the photos, never the store page.' : 'A photo of something you saw in a store, a friend\'s house or a magazine. Two readers check every part, and anything they can\'t see becomes a question for you.' }}
+        {{ store ? 'Take screenshots of the product photos (and the size, if it\'s listed). We read the photos, never the store page.' : 'A photo of something you saw in a store, a friend\'s house or a magazine. Two readers check every part, a reviewer settles what they can\'t see, and you get a cut list and shopping list.' }}
       </p>
 
       <form v-if="!check" class="mt-8 grid gap-8" @submit.prevent="run">
@@ -127,8 +181,8 @@ const canSave = computed(() => !!check.value && (sizeGiven.value || !!savedDims.
         <!-- Size first -->
         <fieldset class="rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950">
           <legend class="sr-only">Size</legend>
-          <h2 class="stamp text-[22px]">How big is it, roughly?</h2>
-          <p class="mt-1 text-[15px] text-graphite">A rough answer in inches is fine. We never guess sizes from a photo alone.</p>
+          <h2 class="stamp text-[22px]">How big is it? <span class="font-sans text-[15px] font-normal text-graphite">Optional</span></h2>
+          <p class="mt-1 text-[15px] text-graphite">A rough answer in inches makes the plan fit. Leave it blank and we'll use standard sizes for this kind of piece.</p>
           <div class="mt-4 grid grid-cols-3 gap-3">
             <UFormField label="Width" name="w"><UInput v-model.number="size.width" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
             <UFormField label="Depth" name="d"><UInput v-model.number="size.depth" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
@@ -141,24 +195,33 @@ const canSave = computed(() => !!check.value && (sizeGiven.value || !!savedDims.
 
         <div>
           <UButton type="submit" size="xl" block class="min-h-12 justify-center" :loading="checking" :disabled="!ready">
-            {{ checking ? 'Two readers checking your photos' : 'Check the photos' }}
+            {{ checking ? 'Checking your photos' : 'Make my plan' }}
           </UButton>
           <p class="mt-2 text-[13.5px] text-graphite" aria-live="polite">
-            <template v-if="checking">Each reads the photos on its own, then we compare. About 30 seconds.</template>
+            <template v-if="checking">Two readers look on their own, then a reviewer settles what they disagree on. About 45 seconds.</template>
             <template v-else-if="!photos.length">Add at least one photo.</template>
-            <template v-else-if="!ready">Add a rough size, or something in the photo with a known size.</template>
+            <template v-else>No sign-in needed.</template>
           </p>
           <p v-if="error" role="alert" class="mt-3 text-pencil">{{ error }}</p>
         </div>
       </form>
 
       <template v-else>
+        <div class="mt-6 flex flex-wrap items-center gap-3" aria-live="polite">
+          <p v-if="designing" class="text-graphite">Planning the build: choosing the design, then cutting it from store-bought lumber…</p>
+          <p v-else-if="designError" role="alert" class="text-pencil">{{ designError }}</p>
+          <UButton v-if="designError" variant="outline" color="neutral" class="min-h-11" @click="runDesign">Try again</UButton>
+        </div>
+        <p v-if="design && 'unsupported' in design" role="note" class="mt-6 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
+          {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
+        </p>
+        <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" />
         <PhotoCheckPanel v-model:answers="answers" :check="check" />
         <div class="mt-8 grid gap-2 sm:max-w-[360px]">
-          <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="save">
-            {{ savedId ? 'Save answers' : 'Save plan' }}
+          <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!plan" @click="save">
+            {{ savedId ? 'Saved. Update plan' : 'Save plan' }}
           </UButton>
-          <p v-if="!canSave" class="text-[13.5px] text-graphite">Add the width, depth and height first so the plan is built to the right measurements.</p>
+          <p class="text-[13.5px] text-graphite">{{ loggedIn ? 'Saved plans keep your answers, size and price tier.' : 'Free to look. Sign in with Google to save it.' }}</p>
         </div>
       </template>
     </main>

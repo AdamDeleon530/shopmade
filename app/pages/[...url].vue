@@ -4,6 +4,8 @@ import type { ReadingStep as Step } from '#shared/types/steps'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 import type { DiagramReading } from '#shared/types/diagram'
 import type { ResumeAction, ResumeState } from '#shared/utils/resume'
+import type { DesignResult, Tier } from '#shared/types/plan'
+import { buildPlan } from '#shared/utils/engine/plan'
 
 const route = useRoute()
 const host = useRequestURL().hostname
@@ -63,20 +65,84 @@ function sizeBody() {
   return hasDims.value ? {} : { size: { ...askSize } }
 }
 
-// Photo check (signed-in; needs the size first)
-const check = ref<PhotoCheck>()
-const answers = ref<PhotoAnswers>({})
+// ---- Automatic: photo check (two readers + a reviewer) -> design -> plan. No sign-in needed.
+const check = ref<PhotoCheck & { cached?: boolean }>()
+const answers = ref<PhotoAnswers>({}) // the customer's changes to the reviewer's decisions
 const checking = ref(false)
 const checkError = ref('')
-const openQuestions = computed(() => check.value?.questions.filter(q => !answers.value[q.id]).length ?? 0)
+const design = ref<DesignResult & { cached?: boolean }>()
+const designing = ref(false)
+const designError = ref('')
+const tier = ref<Tier>('mid')
+const spec = computed(() => (design.value && 'spec' in design.value ? design.value.spec : undefined))
+const plan = computed(() => {
+  if (!spec.value) return undefined
+  try { return buildPlan(spec.value, tier.value) } catch (e) { console.error(e); return undefined }
+})
+
+/** The best size we have: drawing piece, then listing, then what the customer typed */
+const effectiveSize = computed(() => {
+  if (useDrawingSize.value && drawingDims.value) return drawingDims.value
+  const d = product.value?.dims
+  if (hasDims.value && d) return { width: d.width!.value, depth: d.depth!.value, height: d.height!.value }
+  if (userDimsDone.value) return { width: askSize.width!, depth: askSize.depth!, height: askSize.height! }
+  return undefined
+})
+
+const readyForCheck = computed(() => !!product.value && !product.value.blocked && product.value.photos.length > 0
+  && (!product.value.diagrams?.length || drawingStatus.value === 'done' || drawingStatus.value === 'error'))
+
+async function runCheck() {
+  if (checking.value) return
+  checking.value = true
+  checkError.value = ''
+  try {
+    check.value = await $fetch<PhotoCheck & { cached: boolean }>('/api/photo-check', { method: 'POST', body: { url: target.value, size: effectiveSize.value }, timeout: 150_000 })
+    answers.value = {}
+    await runDesign()
+  } catch (e: any) {
+    checkError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
+  } finally {
+    checking.value = false
+  }
+}
+
+let designSeq = 0
+async function runDesign() {
+  if (!check.value) return
+  const seq = ++designSeq
+  designing.value = true
+  designError.value = ''
+  try {
+    const res = await $fetch<DesignResult & { cached: boolean }>('/api/design', {
+      method: 'POST', timeout: 90_000,
+      body: { checkId: check.value.id, answers: answers.value, size: effectiveSize.value, piece: piecePicked.value ? selectedPiece.value?.name : undefined }
+    })
+    if (seq === designSeq) design.value = res
+  } catch (e: any) {
+    if (seq === designSeq) designError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
+  } finally {
+    if (seq === designSeq) designing.value = false
+  }
+}
+
+onMounted(() => {
+  watch(readyForCheck, (ready) => { if (ready && !check.value) runCheck() }, { immediate: true })
+  // Changes to decisions, size or piece redraw the plan (debounced so typing doesn't fire every keystroke)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  watch([() => JSON.stringify(answers.value), () => JSON.stringify(effectiveSize.value), () => piecePicked.value && selectedPiece.value?.name], () => {
+    if (!check.value) return
+    clearTimeout(timer)
+    timer = setTimeout(runDesign, 700)
+  })
+})
 
 const steps = computed<Step[]>(() => {
   if (status.value === 'pending') {
     return [
       { label: 'Reading the product page', state: 'now' },
-      { label: 'Finding the size', state: 'todo' },
-      { label: 'Checking each part against the photos', state: 'later' },
-      { label: 'Drawing your blueprints', state: 'later' }
+      { label: 'Checking each part against the photos', state: 'todo' },
+      { label: 'Planning the build', state: 'todo' }
     ]
   }
   const p = product.value
@@ -85,27 +151,41 @@ const steps = computed<Step[]>(() => {
     return [
       { label: `${p.store} didn't let us read this page`, state: 'problem', detail: blockedDetail(p) },
       { label: 'Checking each part against the photos', state: 'later' },
-      { label: 'Drawing your blueprints', state: 'later' }
+      { label: 'Planning the build', state: 'later' }
     ]
   }
+  const estimated = design.value && 'spec' in design.value && design.value.sizeEstimated
   return [
     { label: `Found the product${p.photos.length ? ` and ${p.photos.length} photo${p.photos.length > 1 ? 's' : ''}` : ''}`, state: 'done' },
     ...(p.diagrams?.length ? [drawingStep()] : []),
     useDrawingSize.value
       ? { label: 'Size from the store\'s drawing', state: 'done', detail: drawingPieces.value.length > 1 ? `Building the ${selectedPiece.value?.name.toLowerCase()}` : undefined }
       : hasDims.value
-      ? { label: 'Store dimensions found', state: 'done', detail: p.dims?.orderAssumed ? 'Listed without labels, read as width × depth × height. Check it below.' : undefined }
-      : userDimsDone.value
-        ? { label: 'Size from you', state: 'done' }
-        : { label: 'We need the size', state: 'problem', detail: missingDims.value.length < 3 ? `The store doesn't list the ${missingDims.value.join(' or ')}.` : 'This page doesn\'t list dimensions.' },
+        ? { label: 'Store dimensions found', state: 'done', detail: p.dims?.orderAssumed ? 'Listed without labels, read as width × depth × height.' : undefined }
+        : userDimsDone.value
+          ? { label: 'Size from you', state: 'done' }
+          : estimated
+            ? { label: 'Size estimated', state: 'done', detail: 'From standard sizes for this kind of piece. Enter the real size below if you know it.' }
+            : { label: 'No size listed', state: 'todo', detail: 'We\'ll estimate it from standard sizes.' },
     checking.value
-      ? { label: 'Two readers checking the photos', state: 'now', detail: 'Each reads them on its own, then we compare. About 30 seconds.' }
+      ? { label: 'Checking the photos', state: 'now', detail: 'Two readers look on their own, then a reviewer settles what they disagree on. About 45 seconds.' }
       : checkError.value
         ? { label: 'Photo check didn\'t finish', state: 'problem', detail: checkError.value }
         : check.value
-          ? { label: 'Photos checked', state: openQuestions.value ? 'problem' : 'done', detail: openQuestions.value ? `${openQuestions.value} question${openQuestions.value > 1 ? 's' : ''} for you below` : `${check.value.parts.length} parts agreed` }
-          : { label: 'Check each part against the photos', state: 'todo' },
-    { label: 'Drawing your blueprints', state: 'later', detail: 'Arrives in week 5' }
+          ? { label: 'Photos checked', state: 'done', detail: `${check.value.parts.length} parts agreed${check.value.decisions?.length ? `, ${check.value.decisions.length} decided for you` : ''}` }
+          : !p.photos.length
+            ? { label: 'No photos to check', state: 'problem', detail: 'Upload your own photos instead.' }
+            : { label: 'Checking each part against the photos', state: 'todo' },
+    designing.value
+      ? { label: 'Planning the build', state: 'now', detail: 'Choosing the design, then cutting it from store-bought lumber.' }
+      : designError.value
+        ? { label: 'Plan didn\'t finish', state: 'problem', detail: designError.value }
+        : design.value && 'unsupported' in design.value
+          ? { label: 'Can\'t plan this one yet', state: 'problem', detail: design.value.reason }
+          : plan.value
+            ? { label: 'Plan ready', state: 'done', detail: `${plan.value.parts.length} parts from ${plan.value.boards.length} board${plan.value.boards.length === 1 ? '' : 's'}${plan.value.sheets.length ? ` and ${plan.value.sheets.length} sheet${plan.value.sheets.length > 1 ? 's' : ''}` : ''}` }
+            : { label: 'Planning the build', state: 'todo' },
+    { label: 'Drawing your blueprints', state: 'later', detail: 'Next in the plan' }
   ]
 })
 
@@ -140,6 +220,13 @@ function fmtIn(n: number) {
   return `${whole ? `${whole}-` : ''}${frac / d}/${16 / d} in`
 }
 
+const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n)
+const tierLabel = { budget: 'Budget', mid: 'Mid-range', premium: 'Premium' } as const
+const estimatedSize = computed(() => {
+  if (!design.value || !('spec' in design.value) || !design.value.sizeEstimated) return ''
+  const z = design.value.spec.size
+  return `${z.width}" × ${z.depth}" × ${z.height}"`
+})
 const money = (p?: Product['price']) => p ? new Intl.NumberFormat('en-US', { style: 'currency', currency: p.currency, maximumFractionDigits: 0 }).format(p.amount) : ''
 
 // Save to the user's account
@@ -147,8 +234,7 @@ const { loggedIn } = useUserSession()
 const toast = useToast()
 const saving = ref(false)
 const savedId = ref<string>()
-const sizeKnown = computed(() => hasDims.value || userDimsDone.value || useDrawingSize.value)
-const canSave = computed(() => !!product.value && !product.value.blocked && sizeKnown.value)
+const canSave = computed(() => !!plan.value)
 
 /** Send to sign-in, remembering what they pressed (and any size or piece they chose) so it finishes on return */
 function signInThen(then: ResumeAction) {
@@ -166,36 +252,20 @@ onMounted(() => {
   if (r.size) Object.assign(askSize, r.size)
   resume.value = r
 })
-watch([resume, () => status.value, drawingStatus, sizeKnown, drawingPieces], () => {
+watch([resume, drawingPieces, plan], () => {
   const r = resume.value
-  if (!r || status.value === 'pending' || !product.value || product.value.blocked) return
-  if (product.value.diagrams?.length && (drawingStatus.value === 'idle' || drawingStatus.value === 'reading')) return
+  if (!r) return
   // Re-pick the piece once the drawing is back (it loads after the page)
   if (r.piece && drawingPieces.value.some(p => p.name === r.piece)) { piece.value = r.piece; piecePicked.value = true }
+  if (!plan.value || designing.value) return // the plan builds itself; save once it's there
   resume.value = undefined
-  if (!sizeKnown.value) return // nothing to run yet; the size question is on screen
-  if (r.then === 'check') runCheck()
-  else savePlan()
+  savePlan()
 })
-
-async function runCheck() {
-  if (!loggedIn.value) return signInThen('check')
-  checking.value = true
-  checkError.value = ''
-  try {
-    check.value = await $fetch<PhotoCheck>('/api/photo-check', { method: 'POST', body: { url: target.value, ...sizeBody() }, timeout: 125_000 })
-    answers.value = {}
-  } catch (e: any) {
-    checkError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
-  } finally {
-    checking.value = false
-  }
-}
 async function savePlan() {
   if (!loggedIn.value) return signInThen('save')
   saving.value = true
   try {
-    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, ...sizeBody(), checkId: check.value?.id, answers: { ...answers.value, ...drawingAnswers.value } } })
+    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, ...sizeBody(), checkId: check.value?.id, answers: { ...answers.value, ...drawingAnswers.value }, spec: spec.value, tier: tier.value } })
     savedId.value = res.id
     toast.add({ title: 'Plan saved', description: 'Find it any time under My plans.', actions: [{ label: 'My plans', to: '/plans' }] })
   } catch (e: any) {
@@ -248,7 +318,9 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
             </div>
             <div class="border-l-[1.5px] border-rule bg-blueprint-50 p-4 dark:bg-blueprint-950">
               <span class="block text-[13.5px] text-graphite">Build it</span>
-              <strong class="mt-1 block text-[17px] font-semibold leading-snug text-graphite">Priced once your plan is drawn</strong>
+              <strong v-if="plan" class="stamp block whitespace-nowrap text-[22px] tabular-nums sm:text-[30px]">{{ usd(plan.cost.low) }}–{{ usd(plan.cost.high) }}</strong>
+              <strong v-else class="mt-1 block text-[17px] font-semibold leading-snug text-graphite">{{ checking || designing ? 'Planning your build…' : 'Priced once your plan is drawn' }}</strong>
+              <span v-if="plan" class="block text-[13px] text-graphite">{{ tierLabel[tier] }} materials, estimate</span>
             </div>
           </div>
 
@@ -303,11 +375,11 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
 
           <!-- Size question when the listing has none -->
           <form v-if="product && !product.blocked && !hasDims && !useDrawingSize && !(product.diagrams?.length && (drawingStatus === 'idle' || drawingStatus === 'reading'))" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
-            <h2 class="stamp text-[22px]">How big is it, roughly?</h2>
+            <h2 class="stamp text-[22px]">Know the real size?</h2>
             <p class="mt-1 text-[15px] text-graphite">
               <template v-if="missingDims.length < 3">The store lists part of the size; add the {{ missingDims.join(' and ') }}.</template>
-              <template v-else>This page doesn't list a size.</template>
-              A rough answer in inches is fine; we never guess sizes from the photo alone.
+              <template v-else-if="estimatedSize">We estimated {{ estimatedSize }} from standard sizes. Enter the real size and the plan updates.</template>
+              <template v-else>This page doesn't list a size, so we'll estimate one. Enter it if you know it.</template>
             </p>
             <div class="mt-4 grid grid-cols-3 gap-3">
               <UFormField label="Width" name="w"><UInput v-model.number="askSize.width" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
@@ -333,7 +405,6 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           </ul>
           <p v-if="product?.photos.length" class="mt-1 text-[13px] text-graphite">Photos belong to {{ product.store }}; they link back to the product page.</p>
 
-          <PhotoCheckPanel v-if="check" v-model:answers="answers" :check="check" />
         </section>
 
         <!-- Right: progress -->
@@ -343,24 +414,27 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
             <ReadingSteps :steps="steps" />
           </div>
           <div v-if="product && !product.blocked" class="mt-6 border-t-[1.5px] border-rule pt-5 grid gap-3">
-            <UButton
-              v-if="!check" size="xl" block class="min-h-12 justify-center"
-              :loading="checking" :disabled="!sizeKnown || !product.photos.length" @click="runCheck"
-            >
-              Check the photos
+            <UButton v-if="checkError || designError" size="lg" variant="outline" color="neutral" block class="min-h-11 justify-center" @click="checkError ? runCheck() : runDesign()">
+              Try again
             </UButton>
-            <UButton size="xl" block :variant="check ? 'solid' : 'outline'" :color="check ? 'primary' : 'neutral'" class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="savePlan">
+            <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="savePlan">
               {{ savedId ? 'Saved. Update plan' : 'Save plan' }}
             </UButton>
             <p class="text-[13.5px] text-graphite">
-              <template v-if="!canSave">Add the size first so the plan is built to the right measurements.</template>
-              <template v-else-if="!product.photos.length">This listing has no photos we can read. <NuxtLink :to="`/photo?from=${encodeURIComponent(target ?? '')}`" class="underline">Upload your own</NuxtLink>.</template>
-              <template v-else-if="!loggedIn">Checking photos and saving need a free account. You'll sign in with Google first.</template>
-              <template v-else-if="check && openQuestions">Answer the questions, then save. You can also save now and answer later.</template>
-              <template v-else>Saved plans update as each step finishes.</template>
+              <template v-if="!product.photos.length">This listing has no photos we can read. <NuxtLink :to="`/photo?from=${encodeURIComponent(target ?? '')}`" class="underline">Upload your own</NuxtLink>.</template>
+              <template v-else-if="!plan">Your plan builds itself; no sign-in needed.</template>
+              <template v-else-if="!loggedIn">Free to look. Sign in with Google to save it to your account.</template>
+              <template v-else>Saved plans keep your answers, size and price tier.</template>
             </p>
           </div>
         </section>
+      </div>
+      <div v-if="check || design" class="max-w-[1040px]">
+          <p v-if="design && 'unsupported' in design" role="note" class="mt-8 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
+            {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
+          </p>
+          <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :store-price="product?.price?.amount" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" />
+          <PhotoCheckPanel v-if="check" v-model:answers="answers" :check="check" />
       </div>
     </main>
   </div>

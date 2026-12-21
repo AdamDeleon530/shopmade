@@ -3,7 +3,9 @@ import { and, count, eq, gt } from 'drizzle-orm'
 import type { PhotoCheck } from '#shared/types/photoCheck'
 import type { ProductDimensions } from '#shared/types/product'
 import { fetchImage, imageFromDataUrl, type LoadedImage } from '../../utils/safeFetch'
-import { readPhotos, reconcileReadings, sizeLine, type ReadingContext } from '../../utils/photoReader'
+import { createHash } from 'node:crypto'
+import { desc } from 'drizzle-orm'
+import { readPhotos, reconcileReadings, reviewQuestions, sizeLine, type ReadingContext } from '../../utils/photoReader'
 
 interface Body {
   /** Store link: photos are read from the listing on the server */
@@ -23,21 +25,48 @@ interface Body {
 
 const MAX_PHOTOS = 4
 
-/** POST /api/photo-check -> PhotoCheck (signed-in users; daily limit) */
-export default defineEventHandler(async (event): Promise<PhotoCheck> => {
-  const { user } = await requireUserSession(event)
+const CACHE_DAYS = 30
+
+/**
+ * POST /api/photo-check -> PhotoCheck & { cached }
+ * No sign-in needed. A store link's check is shared: everyone who pastes it after the first person gets it instantly.
+ * New checks are limited per visitor and per site each day.
+ */
+export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: boolean }> => {
+  const session = await getUserSession(event)
+  const user = session.user
   const config = useRuntimeConfig(event)
+  const db = useDb()
+  const body = await readBody<Body>(event)
+  const hasUploads = Array.isArray(body?.images) && body.images.length > 0
+
+  // Shared result for a store link (uploads are always read fresh)
+  if (body?.url && !hasUploads) {
+    const url = targetFromPath(String(body.url), [getRequestHost(event, { xForwardedHost: true }).split(':')[0]!])
+    if (url) {
+      const [hit] = await db.select().from(schema.photoChecks)
+        .where(and(eq(schema.photoChecks.sourceUrl, url), gt(schema.photoChecks.createdAt, new Date(Date.now() - CACHE_DAYS * 864e5))))
+        .orderBy(desc(schema.photoChecks.createdAt)).limit(1)
+      if (hit?.result?.parts) return { ...hit.result, cached: true }
+    }
+  }
+
   const apiKey = config.anthropicApiKey || process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw createError({ statusCode: 503, statusMessage: 'The photo check is not set up yet.' })
 
-  const db = useDb()
+  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const requester = user?.id ?? `ip:${createHash('sha256').update(`${ip}:${process.env.NUXT_APP_SECRET ?? ''}`).digest('hex').slice(0, 24)}`
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  const [used] = await db.select({ n: count() }).from(schema.photoChecks).where(and(eq(schema.photoChecks.userId, user.id), gt(schema.photoChecks.createdAt, since)))
-  if ((used?.n ?? 0) >= Number(config.photoChecksPerDay)) {
-    throw createError({ statusCode: 429, statusMessage: `You've used today's ${config.photoChecksPerDay} photo checks. More open up tomorrow.` })
+  const [mine] = await db.select({ n: count() }).from(schema.photoChecks).where(and(eq(schema.photoChecks.requester, requester), gt(schema.photoChecks.createdAt, since)))
+  const [site] = await db.select({ n: count() }).from(schema.photoChecks).where(gt(schema.photoChecks.createdAt, since))
+  const limit = Number(user ? config.photoChecksPerDay : config.photoChecksPerVisitor)
+  if ((mine?.n ?? 0) >= limit) {
+    throw createError({ statusCode: 429, statusMessage: user ? `You've used today's ${limit} photo checks. More open up tomorrow.` : `You've used today's ${limit} free photo checks. Sign in for more, or come back tomorrow.` })
+  }
+  if ((site?.n ?? 0) >= Number(config.photoChecksSiteCap)) {
+    throw createError({ statusCode: 429, statusMessage: 'Shopmade is very busy today. Links other people already checked still work; try a new one tomorrow.' })
   }
 
-  const body = await readBody<Body>(event)
   let images: LoadedImage[] = []
   let sourceUrl: string | null = null
   const ctx: ReadingContext = { sizingObject: body?.sizingObject ? String(body.sizingObject).slice(0, 160) : undefined }
@@ -74,10 +103,8 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
   // Size first: the readers never estimate overall dimensions. Store numbers win; the customer fills gaps.
   dims = body?.sizeFrom === 'diagram' ? sizeFromDrawing(body.size, body.piece) : mergeDims(dims, body?.size)
   const fromUser = dims && [dims.width, dims.depth, dims.height].some(d => d?.source === 'user')
+  // Size is context for the readers, never something they estimate; without it they still describe the parts
   ctx.sizeLine = sizeLine(dims, fromUser ? 'from the listing and the customer' : 'from the listing')
-  if (!ctx.sizeLine && !ctx.sizingObject) {
-    throw createError({ statusCode: 422, statusMessage: 'Add the width, depth and height (rough inches are fine), or tell us about something in the photo with a known size.' })
-  }
 
   const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 90_000 })
   const model = String(config.photoModel)
@@ -85,17 +112,20 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
   try {
     const [a, b] = await Promise.all([readPhotos(client, model, images, ctx, 'a'), readPhotos(client, model, images, ctx, 'b')])
     combined = await reconcileReadings(client, model, a, b, ctx)
+    // The reviewer answers every question so the customer gets a finished plan
+    const decisions = await reviewQuestions(client, model, images, combined.questions, combined.parts, ctx)
+    combined = { ...combined, decisions }
   } catch (e) {
     console.error('[photo-check]', e)
     throw createError({ statusCode: 502, statusMessage: 'The photo check didn\'t finish. Try again in a minute.' })
   }
 
   const [row] = await db.insert(schema.photoChecks).values({
-    userId: user.id, sourceUrl, dims, model,
+    userId: user?.id ?? null, requester, sourceUrl: hasUploads ? null : sourceUrl, dims, model,
     result: { id: '', ...combined, photoCount: images.length, createdAt: new Date().toISOString() }
   }).returning({ id: schema.photoChecks.id, createdAt: schema.photoChecks.createdAt })
 
   const result: PhotoCheck = { ...combined, id: row!.id, photoCount: images.length, createdAt: row!.createdAt.toISOString() }
   await db.update(schema.photoChecks).set({ result }).where(eq(schema.photoChecks.id, row!.id))
-  return result
+  return { ...result, cached: false }
 })

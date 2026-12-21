@@ -128,3 +128,8 @@ export interface Plan {
   /** Stack-ups and overlap tests the engine ran on its own model */
   asserts: Array<{ what: string, ok: boolean }>
 }
+
+/** What the design writer returns: a design (with whether its size was estimated) or why it can't plan the piece */
+export type DesignResult =
+  | { spec: DesignSpec, sizeEstimated: boolean }
+  | { unsupported: true, reason: string }

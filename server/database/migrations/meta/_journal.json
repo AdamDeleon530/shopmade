@@ -22,6 +22,13 @@
       "when": 1797874336346,
       "tag": "0002_diagram_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797878721777,
+      "tag": "0003_auto_flow",
+      "breakpoints": true
     }
   ]
 }

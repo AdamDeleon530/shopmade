@@ -2,12 +2,19 @@
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 
 const props = defineProps<{ check: PhotoCheck }>()
+/** Only the customer's changes; the reviewer's decisions are the default */
 const answers = defineModel<PhotoAnswers>('answers', { default: () => ({}) })
 
-const open = computed(() => props.check.questions.filter(q => !answers.value[q.id]).length)
+const NOT_SURE = /^not sure/i
+const decision = (id: string) => props.check.decisions?.find(d => d.id === id)
+const chosen = (id: string) => answers.value[id] || decision(id)?.answer
 function choose(id: string, option: string) {
-  answers.value = { ...answers.value, [id]: answers.value[id] === option ? '' : option }
+  const next = { ...answers.value }
+  if (option === decision(id)?.answer) delete next[id]
+  else next[id] = option
+  answers.value = next
 }
+const changed = computed(() => Object.keys(answers.value).length)
 const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} ${n.join(', ')}` : ''
 </script>
 
@@ -24,26 +31,29 @@ const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} $
       These photos look like they come from published plans ({{ check.source.text }}). If the creator sells plans, buying theirs supports them and gets you their exact measurements.
     </p>
 
-    <!-- Questions first: they change the build -->
+    <!-- The reviewer answered these so you don't have to; tap a different answer to change the plan -->
     <div v-if="check.questions.length" class="mt-6">
-      <h3 class="text-[18px] font-semibold">
-        {{ open ? `${open} question${open > 1 ? 's' : ''} before we draw it` : 'All questions answered' }}
-      </h3>
-      <p class="text-[14px] text-graphite">Only things that change your cut list. Answer from the photo, or pick "Not sure" and we'll use the simplest way to build it.</p>
-      <ol class="mt-4 grid gap-4">
-        <li v-for="q in check.questions" :key="q.id" class="rounded-[16px] border-[1.5px] p-4" :class="answers[q.id] ? 'border-rule bg-sheet' : 'border-blueprint-300 bg-blueprint-50 dark:border-blueprint-700 dark:bg-blueprint-950'">
+      <h3 class="text-[18px] font-semibold">Decided for you</h3>
+      <p class="text-[14px] text-graphite">
+        A reviewer checked the photos and settled these. Tap a different answer if you know better; the plan updates.
+        <template v-if="changed"> You changed {{ changed }}.</template>
+      </p>
+      <ol class="mt-4 grid gap-3">
+        <li v-for="q in check.questions" :key="q.id" class="rounded-[16px] border-[1.5px] p-4" :class="answers[q.id] ? 'border-blueprint-300 bg-blueprint-50 dark:border-blueprint-700 dark:bg-blueprint-950' : 'border-rule bg-sheet'">
           <fieldset>
             <legend class="font-semibold text-[16px]">{{ q.question }}</legend>
             <p class="mt-1 text-[14px] text-graphite">
-              <span class="font-medium">What it changes:</span> {{ q.why }}
+              <template v-if="answers[q.id]">You chose this.</template>
+              <template v-else-if="decision(q.id)">{{ decision(q.id)!.by === 'reviewer' ? 'From the photos:' : 'Photos don\'t show it:' }} {{ decision(q.id)!.reason }}</template>
+              <span class="block">What it changes: {{ q.why }}</span>
             </p>
             <div class="mt-3 flex flex-wrap gap-2">
               <UButton
-                v-for="o in q.options" :key="o"
-                :variant="answers[q.id] === o ? 'solid' : 'outline'"
-                :color="answers[q.id] === o ? 'primary' : 'neutral'"
+                v-for="o in q.options.filter(x => !NOT_SURE.test(x))" :key="o"
+                :variant="chosen(q.id) === o ? 'solid' : 'outline'"
+                :color="chosen(q.id) === o ? 'primary' : 'neutral'"
                 class="min-h-11"
-                :aria-pressed="answers[q.id] === o"
+                :aria-pressed="chosen(q.id) === o"
                 @click="choose(q.id, o)"
               >
                 {{ o }}

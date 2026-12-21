@@ -64,7 +64,17 @@ export interface PhotoCheck {
   source?: { text: string, likelyPublishedPlans: boolean }
   /** How many photos were read */
   photoCount: number
+  /** The reviewer's answer to every question: from the photo when it shows it, else the simplest build */
+  decisions?: Decision[]
   createdAt: string
+}
+
+export interface Decision {
+  id: string
+  answer: string
+  reason: string
+  /** reviewer: the photos settle it; simplest: they don't, so we chose the simplest build */
+  by: 'reviewer' | 'simplest'
 }
 
 /** The user's answers, keyed by question id */

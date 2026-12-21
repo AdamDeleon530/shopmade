@@ -13,6 +13,9 @@ interface Body {
   /** "diagram" when the size came from the store's drawing; piece = which piece of a set */
   sizeFrom?: string
   piece?: string
+  /** The design and price tier the customer is looking at */
+  spec?: unknown
+  tier?: string
 }
 
 /** POST /api/plans -> saves (or updates) a plan for the signed-in user */
@@ -25,8 +28,8 @@ export default defineEventHandler(async (event) => {
   let check: typeof schema.photoChecks.$inferSelect | undefined
   if (body?.checkId) {
     if (!/^[0-9a-f-]{36}$/i.test(body.checkId)) throw createError({ statusCode: 400, statusMessage: 'Unknown photo check.' })
-    ;[check] = await db.select().from(schema.photoChecks).where(and(eq(schema.photoChecks.id, body.checkId), eq(schema.photoChecks.userId, user.id))).limit(1)
-    if (!check) throw createError({ statusCode: 404, statusMessage: 'Unknown photo check.' })
+    ;[check] = await db.select().from(schema.photoChecks).where(eq(schema.photoChecks.id, body.checkId)).limit(1)
+    if (!check || (check.userId && check.userId !== user.id)) throw createError({ statusCode: 404, statusMessage: 'Unknown photo check.' })
   }
 
   let sourceUrl: string, product: Product, dims: ProductDimensions | undefined
@@ -66,7 +69,9 @@ export default defineEventHandler(async (event) => {
   const title = product.title || check?.result.item || product.store
   const openQuestions = (check?.result.questions ?? []).filter(q => !answers[q.id]).length
   const status = check ? (openQuestions ? 'checking' : 'ready') : 'draft'
-  const values = { userId: user.id, sourceUrl, store: product.store, title, product, dims, checkId: check?.id ?? null, answers: Object.keys(answers).length ? answers : null, status } as const
+  const tier = (['budget', 'mid', 'premium'] as const).find(t => t === body?.tier) ?? null
+  const spec = body?.spec && typeof body.spec === 'object' && JSON.stringify(body.spec).length < 20_000 ? body.spec as any : null
+  const values = { userId: user.id, sourceUrl, store: product.store, title, product, dims, checkId: check?.id ?? null, answers: Object.keys(answers).length ? answers : null, status, spec, tier } as const
 
   const [plan] = await db.insert(schema.plans).values(values)
     .onConflictDoUpdate({ target: [schema.plans.userId, schema.plans.sourceUrl], set: { ...values, updatedAt: new Date() } })
