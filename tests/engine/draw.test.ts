@@ -95,3 +95,27 @@ describe('split top, bevel and splayed legs', () => {
     expect(plan.steps.join(' ')).toMatch(/spacers/)
   })
 })
+
+describe('lengthwise gap closed by breadboard ends', () => {
+  const spec = {
+    kind: 'table' as const, use: 'dining' as const, name: 'Dining table', joinery: 'pocket' as const,
+    size: { width: 68.5, depth: 32.3125, height: 29.625 },
+    top: { boards: 'wide' as const, overhangEnd: 12, overhangSide: 5, thick: 1.5, edge: 'bevel' as const, split: { pieces: 2, gap: 0.5, dir: 'along' as const }, ends: 6 },
+    legs: { style: 'tapered' as const, inset: 0, size: 3.5, shape: { topBlock: 0.1, footBlock: 0, taperStart: 0.9, foot: 0.6, splay: 7 } },
+    apron: { height: 2.5, setback: 0.5 }, lowerShelf: null, stretchers: 'none' as const
+  }
+  const plan = buildPlan(spec, 'mid')
+  it('two planks between two end boards, nothing overlapping', () => {
+    const planks = plan.parts.find(p => p.name === 'Top planks')!, ends = plan.parts.find(p => p.name === 'Breadboard ends')!
+    expect(planks.qty).toBe(2)
+    expect(planks.l).toBeCloseTo(68.5 - 12, 2)
+    expect(Math.abs(planks.w * 2 + 0.5 - 32.3125)).toBeLessThanOrEqual(1 / 16 + 1e-9)
+    expect([ends.qty, ends.l, ends.w]).toEqual([2, 32.3125, 6])
+    expect(plan.asserts.filter(a => !a.ok)).toEqual([])
+  })
+  it('the plan view shows the gap between the planks', () => {
+    const tops = orthoRects(plan, 'top').filter(r => r.isTop)
+    expect(tops).toHaveLength(4)
+  })
+  it('no breadboard upgrade when it already has them', () => expect(plan.upgrades.some(u => u.id === 'breadboard')).toBe(false))
+})

@@ -54,6 +54,9 @@ Read the photos for these, every time:
 - topEdge: "bevel" when the underside of the top's edge is cut at an angle so the edge looks thin; else "square".
 - topSplit: when the top is in separate pieces with a visible gap between them, give the number of pieces, the gap in inches,
   and dir: "across" when the gap runs across the width (pieces end to end), "along" when gaps run the full length (planks).
+- topEnds: when a board runs across each end of the top (breadboard ends; stores sometimes call removable ones
+  "leaves"), its width in inches. A lengthwise gap down the middle that stops at these end boards is topSplit
+  { pieces: 2, dir: "along" } plus topEnds.
 - Overhangs: measure them against the leg size in the photo.
 - Turned legs: legTopBlock and legFootBlock are the square parts at the top and foot, as fractions of the leg height.
   legProfile lists the round section from just above the foot block to just below the top block, bottom to top: at is 0..1
@@ -82,7 +85,7 @@ const tool: Anthropic.Tool = {
           overhangEnd: num, overhangSide: num,
           legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned'] },
           legInset: num, legSize: num, topThickness: num, legSplay: num,
-          topEdge: { type: 'string', enum: ['square', 'bevel'] },
+          topEdge: { type: 'string', enum: ['square', 'bevel'] }, topEnds: num,
           topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
           legTopBlock: num, legFootBlock: num,
           legProfile: { type: 'array', items: { type: 'object', properties: { at: num, size: num }, required: ['at', 'size'] } },
@@ -164,6 +167,7 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
       top: { boards: pick(t.topBoards, ['wide', 'narrow'], 'wide'), overhangEnd: clamp(t.overhangEnd, 0, Math.min(14, size.width / 4), 1.5), overhangSide: clamp(t.overhangSide, 0, Math.min(8, maxOh), 1),
         ...(t.topThickness != null ? { thick: snapThick(clamp(t.topThickness, 0.75, 3, 1.5)) } : {}),
         ...(t.topEdge === 'bevel' ? { edge: 'bevel' as const } : {}),
+        ...(Number(t.topEnds) > 0 ? { ends: Math.round(clamp(t.topEnds, 2, Math.min(12, size.width / 6), 5.5) * 4) / 4 } : {}),
         ...(t.topSplit && Number(t.topSplit.pieces) > 1 ? { split: { pieces: Math.round(clamp(t.topSplit.pieces, 2, 8, 2)), gap: Math.round(clamp(t.topSplit.gap, 0.125, 2, 0.5) * 16) / 16, dir: pick(t.topSplit.dir, ['across', 'along'], 'across') } } : {}) },
       legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned'], 'square'), inset: clamp(t.legInset, 0, 3, 0),
         ...(t.legSize != null ? { size: snapLeg(clamp(t.legSize, 1.5, Math.min(6, size.depth / 4), 2.5)) } : {}) },

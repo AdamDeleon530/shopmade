@@ -82,32 +82,45 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const legX = [oe, W - oe - s]
   const legY = [os, D - os - s]
 
-  // A split top is several pieces with a gap: end to end (gap across the width) or planks (gaps along the length)
+  // A split top is several pieces with a gap: end to end (gap across the width) or planks (gaps along the length).
+  // Breadboard ends close off both ends: the main field sits between them.
+  const ends = spec.top.ends && spec.top.ends > 0 ? spec.top.ends : 0
+  const fieldX = ends, fieldW = W - 2 * ends
   const split = spec.top.split && spec.top.split.pieces > 1 ? spec.top.split : undefined
   const n = split?.pieces ?? 1, g = split?.gap ?? 0
   const across = split?.dir !== 'along'
-  const pieceL = split && across ? (W - (n - 1) * g) / n : W
+  const pieceL = split && across ? (fieldW - (n - 1) * g) / n : fieldW
   const pieceW = split && !across ? (D - (n - 1) * g) / n : D
   const nB = Math.ceil((pieceW - 1e-6) / bw)
   const topBoxes = Array.from({ length: n }, (_, i) => across
-    ? box(i * (pieceL + g), 0, legH, pieceL, D, topT)
-    : box(0, i * (pieceW + g), legH, W, pieceW, topT))
+    ? box(fieldX + i * (pieceL + g), 0, legH, pieceL, D, topT)
+    : box(fieldX, i * (pieceW + g), legH, fieldW, pieceW, topT))
   const bevel = spec.top.edge === 'bevel' ? { width: r16(Math.min(1.5, topT)), edge: r16(topT * 0.45) } : undefined
   const topFeatures: Feature[] = [
     ...(nB > 1 ? [{ kind: 'seams' as const, boards: nB, boardW: pieceW / nB }] : []),
     ...(bevel ? [{ kind: 'bevel' as const, ...bevel }] : [])
   ]
   const topNotes = [
-    split ? `${n} separate pieces with a ${fmtIn(g)} gap between them${across ? ' across the width' : ' along the length'}. Use ${fmtIn(g)} spacers when you attach them.` : '',
+    split ? `${n} separate pieces with a ${fmtIn(g)} gap between them${across ? ' across the width' : ' running the length'}. Use ${fmtIn(g)} spacers when you attach them.` : '',
     nB > 1 ? `Glue ${nB} boards edge to edge (${fmtIn(nB * bw)} wide), rip to ${fmtIn(pieceW)}, then cut to ${fmtIn(pieceL)}. Cut boards 2" long and trim after glue-up.` : '',
     bevel ? `Bevel the underside of every outside edge: ${fmtIn(bevel.width)} in from the edge, leaving ${fmtIn(bevel.edge)} of edge showing.` : ''
   ].filter(Boolean).join(' ')
+  const topName = split ? (across ? 'Top pieces' : 'Top planks') : 'Top'
   parts.push({
-    name: split ? (across ? 'Top pieces' : 'Top planks') : 'Top', qty: n, stock: { ...topStock, t: topT, w: bw }, t: topT, w: r16(pieceW), l: r16(pieceL),
+    name: topName, qty: n, stock: { ...topStock, t: topT, w: bw }, t: topT, w: r16(pieceW), l: r16(pieceL),
     make: nB > 1 ? 'glue-up' : 'as-is', boards: nB, features: topFeatures,
     notes: topNotes || undefined,
     boxes: topBoxes, base: true
   })
+  if (ends) {
+    const endStock = boardStock(tier, topT >= 1.4 ? 'thick' : 'thin', ends)
+    parts.push({
+      name: 'Breadboard ends', qty: 2, stock: { ...endStock, t: topT }, t: topT, w: r16(ends), l: r16(D),
+      make: endStock.w > ends + 0.05 ? 'rip' : 'as-is', features: bevel ? [{ kind: 'bevel', ...bevel }] : [],
+      notes: `Run across each end of the top, grain across the table. Join with 3/8" dowels every 6", glued only in the middle 6" so the top can move; ${split && !across ? 'they close off the ends of the gap.' : 'leave the outer dowels unglued.'}`,
+      boxes: [box(0, 0, legH, ends, D, topT), box(W - ends, 0, legH, ends, D, topT)], base: true
+    })
+  }
   const nTop = nB
 
   if (spec.legs.style === 'L') {
@@ -265,6 +278,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const steps = [
     `Buy the boards on the shopping list and let them sit in the room a few days.`,
     nTop > 1 ? `Glue up the top${n > 1 ? ` pieces (${n}), each` : ''} from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.` : `Cut the top${n > 1 ? ` pieces (${n})` : ''} to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.`,
+    ends ? 'Fit the breadboard ends across both ends of the top with dowels; glue only the middle dowels.' : '',
     bevel ? 'Cut the bevel on the underside of the top edges (table saw tilted, or a hand plane), then sand.' : '',
     spec.legs.style === 'turned' ? `Trim the bought legs to ${fmtIn(legH)}.` : `Cut the legs to ${fmtIn(legH)}.`,
     splay ? `Cut the ${splay}° compound angle at the top and foot of each leg.` : '',
@@ -284,7 +298,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     { what: `Width: overhangs + legs + end apron = ${fmtIn(D)}`, ok: near(2 * os + 2 * s + endShoulder, D) },
     { what: `Height: legs + top = ${fmtIn(H)}`, ok: near(legH + topT, H) },
     { what: 'Top glue-up is at least as wide as each top piece', ok: nTop * bw >= pieceW - 1e-6 },
-    { what: `Top pieces and gaps add up to ${across ? fmtIn(W) : fmtIn(D)}`, ok: near(n * (across ? pieceL : pieceW) + (n - 1) * g, across ? W : D) }
+    { what: `Top pieces, gaps and ends add up to ${across ? fmtIn(W) : fmtIn(D)}`, ok: near(n * (across ? pieceL : pieceW) + (n - 1) * g + (across ? 2 * ends : 0), across ? W : D) }
   ]
 
   // ---- structural checks
@@ -297,7 +311,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   // ---- upgrades (never part of the base design)
   if (spec.stretchers === 'none' && W > 60) upgrades.push({ id: 'stretchers', title: 'Add stretchers', why: 'Stiffens a long table and stops racking.', adds: '2 end stretchers and a center stretcher' })
   if (longShoulder > 60) upgrades.push({ id: 'center-cleat', title: 'Add top cleats', why: 'Keeps a long top flat.', adds: '2 to 3 cleats between the long aprons' })
-  upgrades.push({ id: 'breadboard', title: 'Breadboard ends', why: 'Keeps the ends of a solid top flat and gives a finished look.', adds: '2 end caps' })
+  if (!ends) upgrades.push({ id: 'breadboard', title: 'Breadboard ends', why: 'Keeps the ends of a solid top flat and gives a finished look.', adds: '2 end caps' })
 
   return { parts, asserts, checks, upgrades, dims, details, notes, steps }
 }

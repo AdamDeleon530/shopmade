@@ -88,12 +88,13 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   const W = plan.spec.size.width, D = plan.spec.size.depth
   const top = plan.parts.find(p => /^Top( pieces| planks)?$/.test(p.name))
   const bevel = top?.features?.find(f => f.kind === 'bevel') as Extract<Feature, { kind: 'bevel' }> | undefined
+  const topLetters = new Set(plan.parts.filter(p => /^Top( pieces| planks)?$|^Breadboard ends$/.test(p.name)).map(p => p.letter))
   const seamF = top?.features?.find(f => f.kind === 'seams') as Extract<Feature, { kind: 'seams' }> | undefined
   return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape }) => {
-    const isTop = letter === top?.letter
+    const isTop = topLetters.has(letter)
     if (view === 'top') {
       return { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name, isTop,
-        seams: isTop && seamF ? Array.from({ length: seamF.boards - 1 }, (_, i) => -(b.y + (i + 1) * seamF.boardW)) : undefined }
+        seams: letter === top?.letter && seamF ? Array.from({ length: seamF.boards - 1 }, (_, i) => -(b.y + (i + 1) * seamF.boardW)) : undefined }
     }
     const u0 = view === 'front' ? b.x : b.y, du = view === 'front' ? b.dx : b.dy
     const r: Rect2 = { x: u0, y: -(b.z + b.dz), w: du, h: b.dz, letter, name, isTop }
@@ -265,6 +266,7 @@ export function explodeOffsets(plan: Plan): Map<string, [number, number, number]
   for (const p of plan.parts) {
     const n = p.name.toLowerCase()
     if (/^Top( pieces| planks)?$/.test(p.name)) out.set(p.letter, [0, 0, H * 0.45])
+    else if (p.name === 'Breadboard ends') out.set(p.letter, [W * 0.12, 0, H * 0.45])
     else if (/long apron|shelf rail|long rail/.test(n)) out.set(p.letter, [0, pull, 0])
     else if (/end apron|end stretcher/.test(n)) out.set(p.letter, [pull, 0, 0])
     else if (/shelf board/.test(n)) out.set(p.letter, [0, 0, H * 0.18])

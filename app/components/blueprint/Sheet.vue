@@ -5,10 +5,8 @@
  */
 const props = defineProps<{ project: string, title: string, n: number, total: number, scale: string, date: string, rev?: string }>()
 // The project name gets two lines and shrinks before it can run into the next box
-const projectLines = computed(() => {
-  const one = fitText(props.project, 400, 22)
-  return one.textLength ? wrapText(props.project, 400, 17, 2) : [props.project]
-})
+const projectBig = computed(() => !fitText(props.project, 400, 22 * 1.12).textLength)
+const projectLines = computed(() => (projectBig.value ? [props.project] : wrapText(props.project, 400, 17 * 1.12, 2)))
 </script>
 
 <template>
@@ -23,8 +21,8 @@ const projectLines = computed(() => {
       <g transform="translate(25 735)">
         <path d="M0 0H1050M430 0V90M640 0V90M760 0V90M880 0V90M960 0V90M430 45H1050" class="bp-thin" />
         <text x="14" y="26" class="bp-note">PROJECT</text>
-        <text v-if="projectLines.length === 1" x="14" y="62" class="bp-label" style="font-size: 22px; font-weight: 800">{{ projectLines[0] }}</text>
-        <text v-for="(l, i) in projectLines.length > 1 ? projectLines : []" :key="i" x="14" :y="54 + i * 21" class="bp-label" style="font-size: 17px; font-weight: 800" v-bind="fitText(l, 404, 17)">{{ l }}</text>
+        <text v-if="projectBig" x="14" y="62" class="bp-label" style="font-size: 22px; font-weight: 800">{{ projectLines[0] }}</text>
+        <text v-for="(l, i) in projectBig ? [] : projectLines" :key="i" x="14" :y="(projectLines.length > 1 ? 54 : 62) + i * 21" class="bp-label" style="font-size: 17px; font-weight: 800" v-bind="fitText(l, 404, 17 * 1.12)">{{ l }}</text>
         <text x="444" y="18" class="bp-note">SHEET TITLE</text>
         <text x="444" y="37" class="bp-label" v-bind="fitText(title, 196, 13)">{{ title }}</text>
         <text x="654" y="18" class="bp-note">SCALE</text>

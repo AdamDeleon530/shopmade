@@ -44,6 +44,8 @@ export interface TableSpec {
      * (pieces end to end, like a split or two-piece top); along: gaps run the length (planks).
      */
     split?: { pieces: number, gap: number, dir: 'across' | 'along' }
+    /** Boards across each end of the top (breadboard ends), this wide; a lengthwise gap stops at them */
+    ends?: number
   }
   /** size: square size of the leg in inches, read from the photo's proportions */
   legs: { style: 'square' | 'L' | 'tapered' | 'turned', inset: number, size?: number, shape?: LegShape }
