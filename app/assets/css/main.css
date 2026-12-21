@@ -106,3 +106,60 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.05; text-wrap: bal
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------------------------------------------------------------- blueprints
+   Screen: blueprint blue, white lines, tape-yellow measurements.
+   Print: black lines on white, one landscape letter sheet per page. */
+.bp {
+  --bp-bg: #183F86;
+  --bp-grid: rgba(255, 255, 255, 0.07);
+  --bp-line: #E8F4FF;
+  --bp-fill: #1C4793;
+  --bp-top: #2B5DB4;
+  --bp-front: #1F4FA3;
+  --bp-right: #17397A;
+  --bp-dim: #F2C21B;
+  --bp-text: #DCE7F7;
+  --bp-muted: #A9BEE3;
+  background: var(--bp-bg);
+  color: var(--bp-text);
+}
+.bp .bp-part { fill: var(--bp-fill); stroke: var(--bp-line); stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+.bp .bp-face { stroke: var(--bp-line); stroke-width: 0.9; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.bp .bp-face.top { fill: var(--bp-top); }
+.bp .bp-face.front { fill: var(--bp-front); }
+.bp .bp-face.right { fill: var(--bp-right); }
+.bp .bp-dim-line { stroke: var(--bp-dim); stroke-width: 0.8; fill: none; vector-effect: non-scaling-stroke; }
+.bp .bp-arrow { fill: var(--bp-dim); }
+.bp .bp-dim-text { fill: var(--bp-dim); font: 600 13px var(--font-sans); font-variant-numeric: tabular-nums; }
+.bp .bp-letter { fill: var(--bp-line); font: 700 12px var(--font-sans); }
+.bp .bp-caption { fill: var(--bp-text); font: 700 12px var(--font-sans); letter-spacing: 0.08em; }
+.bp .bp-note { fill: var(--bp-muted); font: 500 11px var(--font-sans); }
+.bp .bp-label { fill: var(--bp-text); font: 600 13px var(--font-sans); }
+.bp .bp-frame-line { stroke: var(--bp-line); fill: none; stroke-width: 1.4; }
+.bp .bp-thin { stroke: var(--bp-line); fill: none; stroke-width: 0.7; }
+.bp .bp-grain { stroke: var(--bp-muted); stroke-width: 0.8; fill: none; }
+.bp .bp-waste { fill: url(#bp-hatch); }
+.bp .bp-hatch-line { stroke: var(--bp-muted); stroke-width: 0.6; }
+
+@media print {
+  .bp {
+    --bp-bg: #fff;
+    --bp-grid: transparent;
+    --bp-line: #10182A;
+    --bp-fill: #fff;
+    --bp-top: #fff;
+    --bp-front: #EEF1F4;
+    --bp-right: #DCE2EA;
+    --bp-dim: #10182A;
+    --bp-text: #10182A;
+    --bp-muted: #4A5363;
+  }
+}
+
+@media print {
+  @page { size: letter landscape; margin: 0.25in; }
+  html, body { background: #fff !important; }
+  .no-print { display: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

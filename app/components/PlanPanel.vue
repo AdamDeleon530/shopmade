@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Plan, Tier } from '#shared/types/plan'
 import { fmtIn } from '#shared/utils/engine/fraction'
+import { encodeBlueprint } from '#shared/utils/blueprintLink'
 
 const props = defineProps<{ plan: Plan, storePrice?: number, sizeEstimated?: boolean }>()
 const tier = defineModel<Tier>('tier', { default: 'mid' })
@@ -22,6 +23,8 @@ const groups = computed(() => {
   return [...g.entries()]
 })
 const makeLabel: Record<string, string> = { 'as-is': 'Cut to length', rip: 'Rip, then cut', 'glue-up': 'Glue up', 'cut-from-sheet': 'Cut from sheet', buy: 'Buy' }
+const route = useRoute()
+const blueprintsTo = computed(() => ({ path: '/blueprints', query: { d: encodeBlueprint(props.plan.spec, props.plan.tier), from: route.fullPath.split('#')[0] } }))
 const lengthLabel = (inches: number) => `${inches / 12} ft`
 </script>
 
@@ -65,6 +68,21 @@ const lengthLabel = (inches: number) => `${inches / 12} ft`
         <span><b>{{ c.title }}.</b> {{ c.detail }}</span>
       </li>
     </ul>
+
+    <!-- Drawings, projected from the same model as the cut list -->
+    <div class="mt-8 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h3 class="text-[18px] font-semibold">Drawings</h3>
+        <p class="text-[14px] text-graphite">Drawn from the same parts as the cut list below, so the numbers always agree.</p>
+      </div>
+      <UButton :to="blueprintsTo" class="min-h-11">Open blueprints</UButton>
+    </div>
+    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+      <BlueprintViewCard :plan="plan" view="iso" />
+      <BlueprintViewCard :plan="plan" view="front" />
+      <BlueprintViewCard :plan="plan" view="side" />
+      <BlueprintViewCard :plan="plan" view="top" />
+    </div>
 
     <!-- Cut list -->
     <h3 class="mt-8 text-[18px] font-semibold">Cut list</h3>

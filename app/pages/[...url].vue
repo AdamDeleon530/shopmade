@@ -185,7 +185,9 @@ const steps = computed<Step[]>(() => {
           : plan.value
             ? { label: 'Plan ready', state: 'done', detail: `${plan.value.parts.length} parts from ${plan.value.boards.length} board${plan.value.boards.length === 1 ? '' : 's'}${plan.value.sheets.length ? ` and ${plan.value.sheets.length} sheet${plan.value.sheets.length > 1 ? 's' : ''}` : ''}` }
             : { label: 'Planning the build', state: 'todo' },
-    { label: 'Drawing your blueprints', state: 'later', detail: 'Next in the plan' }
+    plan.value
+      ? { label: 'Blueprints drawn', state: 'done', detail: 'Below, or open the printable set' }
+      : { label: 'Drawing your blueprints', state: 'todo' }
   ]
 })
 
