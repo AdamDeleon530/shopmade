@@ -48,7 +48,8 @@ function readLabeled(t: string): ProductDimensions | undefined {
   const found: string[] = []
   const words: Record<string, string> = { width: 'W', length: 'L', depth: 'D', height: 'H', w: 'W', l: 'L', d: 'D', h: 'H' }
   // "Width: 84 in" / "Overall Width 84"" / "W: 84""
-  const re = /\b(?:overall\s+|total\s+|product\s+)?(width|length|depth|height|[wldh])\b\s*[:=]?\s*(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s*(in(?:ches)?\b|"|cm\b|mm\b)?/gi
+  // The letter can touch the number: Castlery writes W55.1" x D29.5" x H15.7"
+  const re = /\b(?:overall\s+|total\s+|product\s+)?(width|length|depth|height|[wldh])(?:\b|(?=\d))\s*[:=]?\s*(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?)\s*(in(?:ches)?\b|"|cm\b|mm\b)?/gi
   for (const m of t.matchAll(re)) {
     const key = words[m[1]!.toLowerCase()]!
     const v = toInches(m[2]!, (m[3] || 'in').toLowerCase())

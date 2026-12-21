@@ -66,3 +66,22 @@ describe('Shopify re-uploads', () => {
     expect(diagramKey(b).endsWith('41702-BD12-DIM.jpg')).toBe(true)
   })
 })
+
+describe('Castlery: letter before the number', () => {
+  it.each([
+    ['W55.1" x D29.5" x H15.7"', [55.125, 29.5, 15.6875]],
+    ['W39.4" x H39.4" x D15.7"', [39.375, 15.6875, 39.375]]
+  ])('%s', (t, want) => {
+    const d = parseDimensions(t)
+    expect([d?.width?.value, d?.depth?.value, d?.height?.value]).toEqual(want)
+  })
+  it('uses Dimension, not the drawer capacity', () => {
+    const html = `<html><body><h1>Seb Coffee Table with Storage</h1><section><h2>Dimensions</h2>
+      <div><div>Dimension:</div><div>W35.4" x D23.6" x H17.7"</div></div>
+      <div><div>Drawer capacity:</div><div>2 x W17.7" x D14.4" x H3.5"</div></div>
+      <div><div>Leg height:</div><div>9.4"</div></div><div><div>Table top thickness:</div><div>0.9"</div></div></section></body></html>`
+    const p = parseListing(html, 'https://www.castlery.com/us/products/seb')
+    expect([p.dims?.width?.value, p.dims?.depth?.value, p.dims?.height?.value]).toEqual([35.375, 23.625, 17.6875])
+    expect(p.measurements?.find(m => /leg height/i.test(m.label))?.inches).toBe(9.375)
+  })
+})
