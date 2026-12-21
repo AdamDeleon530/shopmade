@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
+import type { Decision, PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 
 const props = defineProps<{ check: PhotoCheck }>()
 /** Only the customer's changes; the reviewer's decisions are the default */
 const answers = defineModel<PhotoAnswers>('answers', { default: () => ({}) })
 
 const NOT_SURE = /^not sure/i
-const decision = (id: string) => props.check.decisions?.find(d => d.id === id)
+/** The reviewer's answer; checks saved before the reviewer get the simplest option, as the server does */
+const decision = (id: string): Decision | undefined => {
+  const d = props.check.decisions?.find(x => x.id === id)
+  if (d) return d
+  const q = props.check.questions.find(x => x.id === id)
+  const first = q?.options.find(o => !NOT_SURE.test(o))
+  return first ? { id, answer: first, reason: 'We went with the simplest build.', by: 'simplest' } : undefined
+}
 const chosen = (id: string) => answers.value[id] || decision(id)?.answer
 function choose(id: string, option: string) {
   const next = { ...answers.value }

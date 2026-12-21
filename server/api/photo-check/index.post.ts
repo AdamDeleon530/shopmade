@@ -47,7 +47,8 @@ export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: 
       const [hit] = await db.select().from(schema.photoChecks)
         .where(and(eq(schema.photoChecks.sourceUrl, url), gt(schema.photoChecks.createdAt, new Date(Date.now() - CACHE_DAYS * 864e5))))
         .orderBy(desc(schema.photoChecks.createdAt)).limit(1)
-      if (hit?.result?.parts) return { ...hit.result, cached: true }
+      // Only reuse checks the reviewer finished; older ones (before the reviewer) run again
+      if (hit?.result?.parts && Array.isArray(hit.result.decisions)) return { ...hit.result, cached: true }
     }
   }
 

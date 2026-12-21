@@ -4,6 +4,7 @@ import { count, eq } from 'drizzle-orm'
 import type { PhotoCheck } from '#shared/types/photoCheck'
 import type { Size } from '#shared/types/plan'
 import { writeDesign, type DesignResult } from '../utils/specWriter'
+import { normalizeDecisions } from '../utils/photoReader'
 
 interface Body {
   checkId?: string
@@ -25,7 +26,9 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   const [row] = await db.select().from(schema.photoChecks).where(eq(schema.photoChecks.id, body.checkId)).limit(1)
   // Store-link checks are shared; a signed-in user's own uploads stay theirs
   if (!row || (row.userId && !row.sourceUrl && row.userId !== (await getUserSession(event)).user?.id)) throw createError({ statusCode: 404, statusMessage: 'Photo check not found.' })
-  const check: PhotoCheck = row.result
+  const stored: PhotoCheck = row.result
+  // Checks saved before the reviewer existed get the same simplest-build answers the page shows
+  const check: PhotoCheck = Array.isArray(stored.decisions) ? stored : { ...stored, decisions: normalizeDecisions({ decisions: [] }, stored.questions) }
 
   const asked = new Set(check.questions.map(q => q.id))
   const answers = Object.fromEntries(Object.entries(body.answers ?? {}).filter(([k, v]) => asked.has(k) && typeof v === 'string' && v.length <= 200).sort())
