@@ -22,7 +22,6 @@ export interface DesignInput {
   corrections?: string[]
 }
 
-export type { DesignResult }
 
 const RULES = `You turn a description of a piece of furniture into a design for Shopmade's plan engine.
 The customer builds it from home-center lumber and plywood. Pick the template and options that best match the photo-faithful
