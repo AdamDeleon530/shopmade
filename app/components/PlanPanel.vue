@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { Plan, Tier } from '#shared/types/plan'
+import type { DesignMatch, Plan, Tier } from '#shared/types/plan'
 import { fmtIn } from '#shared/utils/engine/fraction'
 import { encodeBlueprint } from '#shared/utils/blueprintLink'
 
-const props = defineProps<{ plan: Plan, storePrice?: number, sizeEstimated?: boolean }>()
+const props = defineProps<{ plan: Plan, storePrice?: number, sizeEstimated?: boolean, match?: DesignMatch }>()
 const tier = defineModel<Tier>('tier', { default: 'mid' })
 
 const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n)
@@ -68,6 +68,26 @@ const lengthLabel = (inches: number) => `${inches / 12} ft`
         <span><b>{{ c.title }}.</b> {{ c.detail }}</span>
       </li>
     </ul>
+
+    <!-- What the reviewer found comparing a drawing of this design with the photos -->
+    <div v-if="match" class="mt-6 rounded-[16px] border-[1.5px] border-rule p-4">
+      <h3 class="text-[16px] font-semibold">Checked against your photos</h3>
+      <p class="text-[14px] text-graphite">A reviewer compared a drawing of this design with the photos{{ match.fixed.length ? ' and we corrected what was off' : '' }}.</p>
+      <div class="mt-3 grid gap-4 text-[14.5px] sm:grid-cols-3">
+        <div v-if="match.matches.length">
+          <p class="font-medium">Matches</p>
+          <ul class="mt-1 grid gap-1"><li v-for="m in match.matches" :key="m" class="flex gap-2"><span aria-hidden="true" class="text-[#22704A]">✓</span>{{ m }}</li></ul>
+        </div>
+        <div v-if="match.fixed.length">
+          <p class="font-medium">Corrected</p>
+          <ul class="mt-1 grid gap-1"><li v-for="m in match.fixed" :key="m" class="flex gap-2"><span aria-hidden="true">↻</span>{{ m }}</li></ul>
+        </div>
+        <div v-if="match.cannot.length">
+          <p class="font-medium">Not in these plans</p>
+          <ul class="mt-1 grid gap-1"><li v-for="m in match.cannot" :key="m" class="flex gap-2"><span aria-hidden="true" class="text-pencil">!</span>{{ m }}</li></ul>
+        </div>
+      </div>
+    </div>
 
     <!-- Drawings, projected from the same model as the cut list -->
     <div class="mt-8 flex flex-wrap items-end justify-between gap-3">

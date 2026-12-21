@@ -22,6 +22,7 @@
     "@iconify-json/lucide": "^1.2.168",
     "@neondatabase/serverless": "^1.2.2",
     "@nuxt/ui": "^4.13.3",
+    "@resvg/resvg-js": "^2.6.2",
     "drizzle-orm": "^0.45.4",
     "node-html-parser": "^9.0.22",
     "nuxt": "^4.7.1",

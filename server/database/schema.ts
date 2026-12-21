@@ -2,7 +2,7 @@ import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizz
 import type { Product, ProductDimensions } from '#shared/types/product'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 import type { DiagramReading } from '#shared/types/diagram'
-import type { DesignSpec, Tier } from '#shared/types/plan'
+import type { DesignResult, DesignSpec, Tier } from '#shared/types/plan'
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -39,6 +39,8 @@ export const photoChecks = pgTable('photo_checks', {
   sourceUrl: text('source_url'),
   result: jsonb('result').$type<PhotoCheck>().notNull(),
   dims: jsonb('dims').$type<ProductDimensions>(),
+  /** Uploaded photos (resized data URLs), kept so the design step and match check can see them */
+  images: jsonb('images').$type<string[]>(),
   model: text('model').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 }, t => [index('photo_checks_user_idx').on(t.userId, t.createdAt), index('photo_checks_source_idx').on(t.sourceUrl, t.createdAt), index('photo_checks_requester_idx').on(t.requester, t.createdAt)])
@@ -48,7 +50,7 @@ export const designs = pgTable('designs', {
   key: text('key').primaryKey(),
   checkId: uuid('check_id').references(() => photoChecks.id, { onDelete: 'cascade' }),
   /** { spec, sizeEstimated } or { unsupported, reason } */
-  spec: jsonb('spec').$type<{ spec: DesignSpec, sizeEstimated: boolean } | { unsupported: true, reason: string }>().notNull(),
+  spec: jsonb('spec').$type<DesignResult>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 })
 

@@ -123,6 +123,7 @@ export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: 
 
   const [row] = await db.insert(schema.photoChecks).values({
     userId: user?.id ?? null, requester, sourceUrl: hasUploads ? null : sourceUrl, dims, model,
+    images: hasUploads ? (body!.images as string[]).slice(0, MAX_PHOTOS) : null,
     result: { id: '', ...combined, photoCount: images.length, createdAt: new Date().toISOString() }
   }).returning({ id: schema.photoChecks.id, createdAt: schema.photoChecks.createdAt })
 

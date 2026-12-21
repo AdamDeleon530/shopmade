@@ -2,6 +2,8 @@ import type Anthropic from '@anthropic-ai/sdk'
 import type { CaseSpec, DesignResult, Joinery, Size, TableSpec } from '../../shared/types/plan'
 import type { PhotoCheck } from '../../shared/types/photoCheck'
 import { askTool } from './askTool'
+import type { LoadedImage } from './safeFetch'
+import { cleanShape } from '../../shared/utils/engine/table'
 
 export interface DesignInput {
   title: string
@@ -14,6 +16,10 @@ export interface DesignInput {
   piece?: string
   /** "Seat height: 19 in" lines from specs and drawings */
   measurements: string[]
+  /** The photos, so proportions and leg shapes come from what the piece looks like */
+  images?: LoadedImage[]
+  /** A reviewer's corrections from comparing an earlier drawing with the photos */
+  corrections?: string[]
 }
 
 export type { DesignResult }
@@ -32,7 +38,19 @@ Rules:
 - Overhangs, apron height, shelf height and base height come from the photo's proportions and any measurements given.
 - Joinery: "pocket" unless the parts list clearly shows something else.
 - If no size is given, estimate a typical size for this kind of piece from standard furniture sizes and any measurements or
-  objects mentioned; never leave it out.`
+  objects mentioned; never leave it out.
+
+Match the photos. Look at them, not only the parts list:
+- legSize: the leg's square size in inches, from its width compared with the table's height and width in the photo.
+  Chunky legs are 3.5 to 5.5; ordinary dining legs 2.5 to 3.5; slim legs 1.5 to 2.
+- topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
+- Overhangs: measure them against the leg size in the photo.
+- Turned legs: describe the profile. legTopBlock and legFootBlock are the square parts at the top and foot, as fractions
+  of the leg height. legProfile lists the round section from just above the foot block to just below the top block,
+  bottom to top: at is 0..1 along that section, size is the diameter as a fraction of the leg's square size (0.3..1).
+  Use 6 to 12 points and capture beads, coves and the vase or baluster shape you see.
+- Tapered legs: taperStart is where the taper begins as a fraction of leg height from the floor; taperFoot is the size at
+  the floor as a fraction of the leg size.`
 
 const num = { type: 'number' } as const
 const tool: Anthropic.Tool = {
@@ -53,7 +71,10 @@ const tool: Anthropic.Tool = {
           topBoards: { type: 'string', enum: ['wide', 'narrow'] },
           overhangEnd: num, overhangSide: num,
           legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned'] },
-          legInset: num,
+          legInset: num, legSize: num, topThickness: num,
+          legTopBlock: num, legFootBlock: num,
+          legProfile: { type: 'array', items: { type: 'object', properties: { at: num, size: num }, required: ['at', 'size'] } },
+          taperStart: num, taperFoot: num,
           apron: { type: 'boolean' }, apronHeight: { type: 'number', enum: [2.5, 3.5, 5.5] },
           lowerShelf: { type: 'boolean' }, lowerShelfHeight: num,
           stretchers: { type: 'string', enum: ['none', 'ends', 'H'] }
@@ -83,9 +104,14 @@ export async function writeDesign(client: Anthropic, model: string, input: Desig
     input.size ? `Overall size (inches): ${input.size.width} W x ${input.size.depth} D x ${input.size.height} H` : 'No size given: estimate one.',
     input.measurements.length && `Measurements:\n${input.measurements.map(m => `- ${m}`).join('\n')}`,
     `Parts (agreed from the photos):\n${JSON.stringify(input.check.parts.map(p => ({ name: p.name, count: p.count, shape: p.shape, joinery: p.joinery })))}`,
-    qa && `Answers:\n${qa}`
+    qa && `Answers:\n${qa}`,
+    input.corrections?.length && `A reviewer compared a drawing of your last design with the photos. Fix these:\n${input.corrections.map(c => `- ${c}`).join('\n')}`
   ].filter(Boolean).join('\n\n')
-  const out = await askTool(client, { model, max_tokens: 1500, system: RULES, tools: [tool], messages: [{ role: 'user', content: text }] }, tool.name)
+  const content: Anthropic.ContentBlockParam[] = [
+    ...(input.images ?? []).slice(0, 4).map(img => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType, data: img.data } })),
+    { type: 'text', text }
+  ]
+  const out = await askTool(client, { model, max_tokens: 2500, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
   return normalizeDesign(out, input.size)
 }
 
@@ -94,6 +120,10 @@ export async function writeDesign(client: Anthropic, model: string, input: Desig
 const clamp = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d }
 const pick = <T extends string>(v: unknown, allowed: readonly T[], d: T): T => (allowed.includes(v as T) ? v as T : d)
 const TABLE_USES = ['dining', 'coffee', 'console', 'side', 'desk', 'bench'] as const
+/** Leg sizes you can make from home-center stock: 2x (1-1/2), ripped or glued 2x, 4x4 (3-1/2), glued-up blanks */
+const snapLeg = (n: number) => Math.round(n * 4) / 4
+/** Home-center tops are 3/4 (1x) or 1-1/2 (2x); thicker slabs aren't planned yet */
+const snapThick = (n: number) => (n < 1.1 ? 0.75 : 1.5)
 const CASE_USES = ['nightstand', 'sideboard', 'cabinet', 'bookcase', 'dresser', 'media'] as const
 
 /** Defaults by use, for anything the model leaves out */
@@ -117,13 +147,21 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
     const maxOh = Math.min(size.width, size.depth) / 3
     const spec: TableSpec = {
       kind: 'table', use, size,
-      top: { boards: pick(t.topBoards, ['wide', 'narrow'], 'wide'), overhangEnd: clamp(t.overhangEnd, 0, Math.min(14, size.width / 4), 1.5), overhangSide: clamp(t.overhangSide, 0, Math.min(8, maxOh), 1) },
-      legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned'], 'square'), inset: clamp(t.legInset, 0, 3, 0) },
+      top: { boards: pick(t.topBoards, ['wide', 'narrow'], 'wide'), overhangEnd: clamp(t.overhangEnd, 0, Math.min(14, size.width / 4), 1.5), overhangSide: clamp(t.overhangSide, 0, Math.min(8, maxOh), 1),
+        ...(t.topThickness != null ? { thick: snapThick(clamp(t.topThickness, 0.75, 3, 1.5)) } : {}) },
+      legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned'], 'square'), inset: clamp(t.legInset, 0, 3, 0),
+        ...(t.legSize != null ? { size: snapLeg(clamp(t.legSize, 1.5, Math.min(6, size.depth / 4), 2.5)) } : {}) },
       apron: t.apron === false ? null : { height: [2.5, 3.5, 5.5].includes(Number(t.apronHeight)) ? Number(t.apronHeight) : d.apron, setback: 0.5 },
       lowerShelf: (t.lowerShelf ?? d.shelf) ? { height: clamp(t.lowerShelfHeight, 5, Math.max(6, size.height * 0.45), Math.min(10, size.height * 0.3)), gap: 0.5 } : null,
       stretchers: pick(t.stretchers, ['none', 'ends', 'H'], 'none')
     }
     if (spec.lowerShelf && spec.stretchers !== 'none') spec.stretchers = 'none' // the shelf rails do the stretchers' job
+    const legH = size.height - (spec.top.thick ?? 1.5)
+    const shape = cleanShape(spec.legs.style, {
+      topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot,
+      profile: Array.isArray(t.legProfile) ? t.legProfile.slice(0, 16) : undefined
+    } as any, spec.apron ? (spec.apron.height + 0.5) / legH : 0.12)
+    if (shape) spec.legs.shape = shape
     return { spec: { ...spec, joinery, name }, sizeEstimated: !known }
   }
 

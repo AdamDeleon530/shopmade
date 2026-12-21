@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import type { Part } from '#shared/types/plan'
+import type { PartCellPlace } from '~/utils/partPages'
 
-/** Part drawings, up to 12 per sheet in a 4 × 3 grid */
-const props = defineProps<{ parts: Part[] }>()
-const cells = computed(() => props.parts.map((p, i) => ({ p, x: (i % 4) * 262.5, y: Math.floor(i / 4) * 233 })))
+/** One sheet of part drawings, laid out by partPages() */
+defineProps<{ cells: PartCellPlace[] }>()
 </script>
 
 <template>
-  <svg viewBox="0 0 1050 700" class="h-full w-full" role="img" :aria-label="`Part drawings: ${parts.map(p => p.letter).join(', ')}`">
-    <BlueprintPartCell v-for="c in cells" :key="c.p.letter" :part="c.p" :x="c.x" :y="c.y" :w="262.5" :h="233" />
+  <svg viewBox="0 0 1050 700" class="h-full w-full" role="img" :aria-label="`Part drawings: ${cells.map(c => c.part.letter).join(', ')}`">
+    <BlueprintPartCell v-for="c in cells" :key="c.part.letter" :part="c.part" :x="c.x" :y="c.y" :w="c.w" :h="c.h" />
   </svg>
 </template>

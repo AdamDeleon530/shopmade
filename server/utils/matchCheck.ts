@@ -1,0 +1,79 @@
+import type Anthropic from '@anthropic-ai/sdk'
+import { Resvg } from '@resvg/resvg-js'
+import type { DesignSpec, Plan } from '../../shared/types/plan'
+import { frontSvg, isoSvg } from '../../shared/utils/engine/svgString'
+import { askTool } from './askTool'
+import type { LoadedImage } from './safeFetch'
+
+/**
+ * The match check: a reviewer looks at drawings of the design next to the customer's photos and
+ * says what doesn't match. Differences that the design options can fix go back to the design writer
+ * once; the rest are listed for the customer so nothing is silently wrong.
+ */
+export interface MatchResult {
+  /** 0 to 100: how closely the drawing matches the photos, by the reviewer's judgment */
+  score: number
+  matches: string[]
+  /** Things to change in the design, in plain words the design writer can act on */
+  fixes: string[]
+  /** Things the plan can't show (carvings, curves, metal parts), told to the customer */
+  cannot: string[]
+}
+
+const RULES = `You check a furniture design drawing against the photos of the real piece.
+The first images are the customer's photos. The last two are our drawings of the design: a front view and a 3D view.
+Our drawings are simple line drawings; ignore color, wood grain, finish, hardware styling and the photo's camera angle.
+
+Compare the build: overall proportions (width to height to depth), leg size and shape (square, tapered, turned profile,
+blocks at top and foot), top thickness and overhangs, aprons (present, height), lower shelf (present, height, slats or solid),
+stretchers, drawers, doors and their layout.
+
+- matches: what already matches, short.
+- fixes: each difference our design options can change, as an instruction: "Legs are thicker: about 4 inches square",
+  "Turned profile has a large ball near the bottom and a thin neck below the top block", "No stretchers in the photo".
+- cannot: differences the plan can't draw (carvings, curved aprons, metal, round tops). Short.
+- score: 0 to 100 for how well the drawing matches the build in the photos.
+Be strict and specific; never invent differences.`
+
+const tool: Anthropic.Tool = {
+  name: 'record_match',
+  description: 'Record how well the drawing matches the photos.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      score: { type: 'number' },
+      matches: { type: 'array', items: { type: 'string' } },
+      fixes: { type: 'array', items: { type: 'string' } },
+      cannot: { type: 'array', items: { type: 'string' } }
+    },
+    required: ['score', 'matches', 'fixes', 'cannot']
+  }
+}
+
+export function renderPng(svg: string): string {
+  return new Resvg(svg, { fitTo: { mode: 'width', value: 640 }, background: '#ffffff' }).render().asPng().toString('base64')
+}
+
+export async function matchCheck(client: Anthropic, model: string, photos: LoadedImage[], plan: Plan): Promise<MatchResult> {
+  const drawings = [frontSvg(plan), isoSvg(plan)].map(renderPng)
+  const content: Anthropic.ContentBlockParam[] = [
+    ...photos.slice(0, 4).map(img => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType, data: img.data } })),
+    { type: 'text', text: 'Above: the customer\'s photos. Next: our front view, then our 3D view.' },
+    ...drawings.map(d => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: d } })),
+    { type: 'text', text: `Design: ${describe(plan.spec)}` }
+  ]
+  const out = await askTool(client, { model, max_tokens: 1200, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
+  return normalizeMatch(out)
+}
+
+function describe(s: DesignSpec): string {
+  return JSON.stringify(s.kind === 'table'
+    ? { kind: s.kind, size: s.size, legs: { style: s.legs.style, size: s.legs.size }, top: s.top, apron: s.apron, lowerShelf: s.lowerShelf, stretchers: s.stretchers }
+    : { kind: s.kind, size: s.size, base: s.base, top: s.top, bays: s.bays, shelves: s.shelves })
+}
+
+const list = (v: unknown, n: number) => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 200)).slice(0, n) : [])
+export function normalizeMatch(input: any): MatchResult {
+  const score = Number(input?.score)
+  return { score: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 50, matches: list(input?.matches, 8), fixes: list(input?.fixes, 8), cannot: list(input?.cannot, 6) }
+}

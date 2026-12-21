@@ -34,7 +34,7 @@ export function buildPlan(spec: DesignSpec, tier: Tier, overrides: TableOverride
   const sheets = packSheets(parts)
   const shopping = shoppingList(spec, tier, parts, boards, sheets)
   const cost = shopping.reduce((a, s) => ({ low: a.low + s.low, high: a.high + s.high }), { low: 0, high: 0 })
-  return { spec, tier, parts, boards, sheets, shopping, checks: t.checks, upgrades: t.upgrades, cost: { low: Math.round(cost.low), high: Math.round(cost.high) }, asserts }
+  return { spec, tier, parts, boards, sheets, shopping, checks: t.checks, upgrades: t.upgrades, cost: { low: Math.round(cost.low), high: Math.round(cost.high) }, asserts, dims: t.dims, details: t.details, notes: t.notes, steps: t.steps }
 }
 
 function shoppingList(spec: DesignSpec, tier: Tier, parts: Part[], boards: Plan['boards'], sheets: Plan['sheets']): ShoppingItem[] {

@@ -4,6 +4,9 @@ import { count, eq } from 'drizzle-orm'
 import type { PhotoCheck } from '#shared/types/photoCheck'
 import type { Size } from '#shared/types/plan'
 import { writeDesign, type DesignResult } from '../utils/specWriter'
+import { matchCheck } from '../utils/matchCheck'
+import { buildPlan } from '../../shared/utils/engine/plan'
+import { fetchImage, imageFromDataUrl, type LoadedImage } from '../utils/safeFetch'
 import { normalizeDecisions } from '../utils/photoReader'
 
 interface Body {
@@ -35,7 +38,7 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   const s = body.size
   const size: Size | undefined = s && okIn(s.width) && okIn(s.depth) && okIn(s.height) ? { width: s.width, depth: s.depth, height: s.height } : undefined
   const piece = typeof body.piece === 'string' ? body.piece.slice(0, 60) : undefined
-  const key = createHash('sha256').update(JSON.stringify({ v: 1, check: row.id, answers, size, piece })).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify({ v: 2, check: row.id, answers, size, piece })).digest('hex')
 
   const [hit] = await db.select().from(schema.designs).where(eq(schema.designs.key, key)).limit(1)
   if (hit) return { ...(hit.spec as DesignResult), cached: true }
@@ -51,8 +54,14 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   let title = check.item
   let measurements: string[] = []
   let knownSize = size
+  let photos: LoadedImage[] = []
+  if (row.images?.length) photos = row.images.map(imageFromDataUrl).filter((x): x is LoadedImage => !!x).slice(0, 4)
   if (row.sourceUrl) {
     const product = await cachedListing(event, row.sourceUrl)
+    if (!photos.length) {
+      const loaded = await Promise.all(product.photos.slice(0, 6).map(src => fetchImage(src, String(config.botContact))))
+      photos = loaded.filter((x): x is LoadedImage => !!x).slice(0, 4)
+    }
     title = product.title || title
     measurements = (product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`)
     measurements.push(...drawingLines(await cachedDrawings(product), piece))
@@ -64,7 +73,23 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   let result: DesignResult
   try {
     const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 })
-    result = await writeDesign(client, String(config.photoModel), { title, check, answers, size: knownSize, piece, measurements })
+    const model = String(config.photoModel)
+    const input = { title, check, answers, size: knownSize, piece, measurements, images: photos }
+    result = await writeDesign(client, model, input)
+    // Draw it, compare the drawing with the photos, and fix what's off once
+    if ('spec' in result && photos.length) {
+      try {
+        const first = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'))
+        let fixed: string[] = []
+        if (first.fixes.length && first.score < 92) {
+          const again = await writeDesign(client, model, { ...input, corrections: first.fixes })
+          if ('spec' in again) { result = again; fixed = first.fixes }
+        }
+        if ('spec' in result) result = { ...result, match: { score: first.score, matches: first.matches, fixed, cannot: first.cannot } }
+      } catch (e) {
+        console.error('[design] match check', e) // the design still stands without it
+      }
+    }
   } catch (e) {
     console.error('[design]', e)
     throw createError({ statusCode: 502, statusMessage: 'The plan didn\'t finish. Try again in a minute.' })

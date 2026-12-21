@@ -1,0 +1,1 @@
+ALTER TABLE "photo_checks" ADD COLUMN "images" jsonb;

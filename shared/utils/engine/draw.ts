@@ -5,17 +5,70 @@
  * Coordinates: model x = width (left to right), y = depth (front to back), z = height (up).
  * Drawing coordinates are inches with y pointing down, as in SVG.
  */
-import type { Box, Plan } from '../../types/plan'
+import type { Box, Feature, LegShape, Plan } from '../../types/plan'
 
 export type OrthoView = 'front' | 'side' | 'top'
 
-export interface Rect2 { x: number, y: number, w: number, h: number, letter: string, name: string }
+export interface Rect2 {
+  x: number, y: number, w: number, h: number, letter: string, name: string
+  /** The real outline when the part isn't a plain box (turned or tapered legs), in the same coordinates */
+  poly?: Array<[number, number]>
+  /** The part is the top, drawn see-through on the plan view */
+  isTop?: boolean
+  seams?: number[]
+}
 export interface Bounds { minX: number, minY: number, maxX: number, maxY: number }
 
-interface Placed { b: Box, letter: string, name: string }
+interface Placed { b: Box, letter: string, name: string, shape?: Feature }
 
 export function placedBoxes(plan: Plan): Placed[] {
-  return plan.parts.filter(p => p.base).flatMap(p => p.boxes.map(b => ({ b, letter: p.letter, name: p.name })))
+  return plan.parts.filter(p => p.base).flatMap(p => {
+    const shape = p.features?.find(f => f.kind === 'turned' || f.kind === 'tapered')
+    return p.boxes.map(b => ({ b, letter: p.letter, name: p.name, shape }))
+  })
+}
+
+// ---------------------------------------------------------------- leg shapes
+
+/** Half-width of a turned leg at height z (0 at the floor), as a fraction of the square size */
+export function turnedHalf(shape: LegShape, z: number, L: number): number {
+  const zf = shape.footBlock * L, zt = (1 - shape.topBlock) * L
+  if (z <= zf || z >= zt) return 0.5
+  const a = (z - zf) / (zt - zf)
+  const pr = shape.profile!
+  for (let i = 1; i < pr.length; i++) {
+    if (a <= pr[i]!.at) {
+      const p0 = pr[i - 1]!, p1 = pr[i]!
+      const f = p1.at > p0.at ? (a - p0.at) / (p1.at - p0.at) : 0
+      const e = (1 - Math.cos(Math.PI * f)) / 2 // ease between stations so the profile curves like a turning
+      return (p0.size + (p1.size - p0.size) * e) / 2
+    }
+  }
+  return pr[pr.length - 1]!.size / 2
+}
+
+/**
+ * Silhouette of a shaped leg seen from the front or side: horizontal position u (from the leg's
+ * left edge in that view) against height z. `insideRight` says which edge tapers.
+ */
+export function legSilhouette(shape: Feature, s: number, L: number, insideRight: boolean): Array<[number, number]> {
+  if (shape.kind === 'tapered') {
+    const zs = shape.start * L, foot = s * shape.foot
+    return insideRight
+      ? [[0, 0], [foot, 0], [s, zs], [s, L], [0, L]]
+      : [[s - foot, 0], [s, 0], [s, L], [0, L], [0, zs]]
+  }
+  if (shape.kind !== 'turned') return [[0, 0], [s, 0], [s, L], [0, L]]
+  const sh = shape.shape
+  const zf = sh.footBlock * L, zt = (1 - sh.topBlock) * L
+  const zsSteps: number[] = [zf]
+  for (const p of sh.profile!) zsSteps.push(zf + p.at * (zt - zf))
+  for (let i = 1; i < 48; i++) zsSteps.push(zf + (i / 48) * (zt - zf))
+  zsSteps.push(zt)
+  const zs = [...new Set(zsSteps.map(z => Math.round(z * 1000) / 1000))].sort((a, b) => a - b)
+  const right: Array<[number, number]> = zs.map(z => [s / 2 + turnedHalf(sh, Math.min(Math.max(z, zf + 1e-6), zt - 1e-6), L) * s, z])
+  const left: Array<[number, number]> = right.slice().reverse().map(([u, z]) => [s - u, z])
+  return [[0, 0], [s, 0], [s, zf], ...right, [s, zt], [s, L], [0, L], [0, zt], ...left, [0, zf]]
 }
 
 /**
@@ -26,10 +79,22 @@ export function placedBoxes(plan: Plan): Placed[] {
 export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   const all = placedBoxes(plan)
   const key = (p: Placed) => view === 'front' ? -p.b.y : view === 'side' ? p.b.x + p.b.dx : p.b.z + p.b.dz
-  return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name }) => {
-    if (view === 'front') return { x: b.x, y: -(b.z + b.dz), w: b.dx, h: b.dz, letter, name }
-    if (view === 'side') return { x: b.y, y: -(b.z + b.dz), w: b.dy, h: b.dz, letter, name }
-    return { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name }
+  const W = plan.spec.size.width, D = plan.spec.size.depth
+  const top = plan.parts.find(p => p.name === 'Top')
+  const seamF = top?.features?.find(f => f.kind === 'seams') as Extract<Feature, { kind: 'seams' }> | undefined
+  return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape }) => {
+    const isTop = letter === top?.letter
+    if (view === 'top') {
+      return { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name, isTop,
+        seams: isTop && seamF ? Array.from({ length: seamF.boards - 1 }, (_, i) => -(b.y + (i + 1) * seamF.boardW)) : undefined }
+    }
+    const u0 = view === 'front' ? b.x : b.y, du = view === 'front' ? b.dx : b.dy
+    const r: Rect2 = { x: u0, y: -(b.z + b.dz), w: du, h: b.dz, letter, name, isTop }
+    if (shape) {
+      const insideRight = view === 'front' ? b.x + b.dx / 2 < W / 2 : b.y + b.dy / 2 < D / 2
+      r.poly = legSilhouette(shape, du, b.dz, insideRight).map(([u, z]) => [u0 + u, -(b.z + z)])
+    }
+    return r
   })
 }
 
@@ -62,10 +127,36 @@ const C30 = Math.cos(Math.PI / 6)
 /** Isometric seen from the front-right, above: the front, right and top faces show */
 export const iso = (x: number, y: number, z: number): [number, number] => [(x + y) * C30, (x - y) * 0.5 - z]
 
-export interface IsoFace { pts: Array<[number, number]>, side: 'top' | 'front' | 'right' }
+export interface IsoFace { pts: Array<[number, number]>, side: 'top' | 'front' | 'right' | 'round' }
 export interface IsoBox { letter: string, name: string, faces: IsoFace[], hull: Array<[number, number]>, b: Box }
 
-function facesOf(b: Box): IsoFace[] {
+function facesOf(b: Box, shape?: Feature, center?: { x: number, y: number }): IsoFace[] {
+  if (shape?.kind === 'turned') {
+    // Square blocks as boxes, the round part as its silhouette (a turned leg looks the same from any side)
+    const sh = shape.shape, L = b.dz
+    const zf = sh.footBlock * L, zt = (1 - sh.topBlock) * L
+    const cx = b.x + b.dx / 2, cy = b.y + b.dy / 2
+    const k = Math.SQRT2 * C30
+    const sil = legSilhouette(shape, b.dx, L, true).filter(([, zz]) => zz > zf - 1e-6 && zz < zt + 1e-6)
+    const pts: Array<[number, number]> = sil.map(([u, zz]) => { const [px, py] = iso(cx, cy, b.z + zz); return [px + (u - b.dx / 2) * k, py] })
+    return [
+      ...(zf > 0 ? facesOf({ ...b, dz: zf }) : []),
+      { side: 'round', pts },
+      ...facesOf({ ...b, z: b.z + zt, dz: L - zt })
+    ]
+  }
+  if (shape?.kind === 'tapered' && center) {
+    const L = b.dz, zs = shape.start * L, f = shape.foot
+    const inX = b.x + b.dx / 2 < center.x, inY = b.y + b.dy / 2 < center.y
+    const bx0 = inX ? b.x : b.x + b.dx * (1 - f), bx1 = inX ? b.x + b.dx * f : b.x + b.dx
+    const by0 = inY ? b.y : b.y + b.dy * (1 - f), by1 = inY ? b.y + b.dy * f : b.y + b.dy
+    const X = b.x + b.dx, z0 = b.z, z1 = b.z + zs
+    return [
+      { side: 'front', pts: [iso(bx0, by0, z0), iso(bx1, by0, z0), iso(X, b.y, z1), iso(b.x, b.y, z1)] },
+      { side: 'right', pts: [iso(bx1, by0, z0), iso(bx1, by1, z0), iso(X, b.y + b.dy, z1), iso(X, b.y, z1)] },
+      ...facesOf({ ...b, z: z1, dz: L - zs })
+    ]
+  }
   const { x, y, z, dx, dy, dz } = b
   const X = x + dx, Y = y + dy, Z = z + dz
   return [
@@ -99,8 +190,15 @@ function hullsMeet(a: Array<[number, number]>, b: Array<[number, number]>): bool
  * for each pair that overlaps on screen, the one on the camera's side along a separating axis
  * goes later. A plain sort by distance gets long boards wrong; this does not.
  */
-export function isoBoxes(plan: Plan): IsoBox[] {
-  const items = placedBoxes(plan).map(p => ({ letter: p.letter, name: p.name, b: p.b, faces: facesOf(p.b), hull: hullOf(p.b) }))
+export function isoBoxes(plan: Plan, explode = false): IsoBox[] {
+  const center = { x: plan.spec.size.width / 2, y: plan.spec.size.depth / 2 }
+  const moved = explode ? explodeOffsets(plan) : undefined
+  const items = placedBoxes(plan).map((p) => {
+    const d = moved?.get(p.letter) ?? [0, 0, 0]
+    const b = { ...p.b, x: p.b.x + d[0] * Math.sign(p.b.x + p.b.dx / 2 - center.x || 1), y: p.b.y + d[1] * Math.sign(p.b.y + p.b.dy / 2 - center.y || 1), z: p.b.z + d[2] }
+    const c = { x: center.x + (b.x - p.b.x), y: center.y + (b.y - p.b.y) }
+    return { letter: p.letter, name: p.name, b, faces: facesOf(b, p.shape, c), hull: hullOf(b) }
+  })
   const n = items.length
   const after: number[][] = Array.from({ length: n }, () => [])
   const indeg = new Array(n).fill(0)
@@ -127,6 +225,28 @@ export function isoBoxes(plan: Plan): IsoBox[] {
     out.push(...rest)
   }
   return out.map(i => items[i]!)
+}
+
+/**
+ * Exploded view: lift the top, pull aprons, rails and stretchers out from the legs, drop shelf parts,
+ * and pull drawer fronts and doors forward. Returns how far each part moves (x and y away from the
+ * middle, z up).
+ */
+export function explodeOffsets(plan: Plan): Map<string, [number, number, number]> {
+  const { width: W, depth: D, height: H } = plan.spec.size
+  const out = new Map<string, [number, number, number]>()
+  const pull = Math.min(W, D) * 0.28
+  for (const p of plan.parts) {
+    const n = p.name.toLowerCase()
+    if (p.name === 'Top') out.set(p.letter, [0, 0, H * 0.45])
+    else if (/long apron|shelf rail|long rail/.test(n)) out.set(p.letter, [0, pull, 0])
+    else if (/end apron|end stretcher/.test(n)) out.set(p.letter, [pull, 0, 0])
+    else if (/shelf board/.test(n)) out.set(p.letter, [0, 0, H * 0.18])
+    else if (/center stretcher/.test(n)) out.set(p.letter, [0, 0, -H * 0.06])
+    else if (/drawer front|door/.test(n)) out.set(p.letter, [0, D * 0.5, 0])
+    else if (/^top$|carcass top/.test(n)) out.set(p.letter, [0, 0, H * 0.25])
+  }
+  return out
 }
 
 export function isoBounds(boxes: IsoBox[]): Bounds {
@@ -212,6 +332,8 @@ export interface OverallLayout {
   front: { x: number, y: number }
   side: { x: number, y: number }
   iso: Cell
+  /** Space left under the views, for general notes */
+  free?: Cell
 }
 
 export function viewSize(plan: Plan, view: OrthoView): { w: number, h: number } {
@@ -224,19 +346,44 @@ export function viewSize(plan: Plan, view: OrthoView): { w: number, h: number } 
  * top view above the front view, right side view beside it, isometric in the biggest space left.
  * Uses the largest standard scale where everything fits with room for dimensions.
  */
-export function overallLayout(plan: Plan, area = { w: 1050, h: 700 }, gap = 72): OverallLayout {
+/** Room a view needs on each side for its dimension rows and caption, in paper units */
+export function viewMargins(plan: Plan, view: OrthoView): { top: number, bottom: number, left: number, right: number } {
+  const rows = (side: string) => {
+    const r = plan.dims.filter(d => d.view === view && d.side === side)
+    return r.length ? Math.max(...r.map(d => d.row)) + 1 : 0
+  }
+  const m = (n: number) => (n ? 24 + n * 30 : 12)
+  // Short vertical spans put their words beside the line; leave room for the longest
+  const words = (side: string) => Math.max(0, ...plan.dims.filter(d => d.view === view && d.side === side && d.axis === 'v')
+    .flatMap(d => (d.labels ?? []).map(l => (l ? l.length + 8 : 8)))) * 7.4
+  return { top: m(rows('above')), bottom: m(rows('below')) + 30, left: m(rows('left')) + 6, right: m(rows('right')) + 6 + words('right') }
+}
+
+/**
+ * Third-angle layout on the drawing area of a sheet (units: 1/100 in of paper):
+ * top view above the front view, right side view beside it, isometric in the biggest space left.
+ * Uses the largest standard scale where everything fits with room for every dimension row.
+ */
+export function overallLayout(plan: Plan, area = { w: 1050, h: 700 }): OverallLayout {
   const f = viewSize(plan, 'front'), s = viewSize(plan, 'side'), t = viewSize(plan, 'top')
+  const mf = viewMargins(plan, 'front'), ms = viewMargins(plan, 'side'), mt = viewMargins(plan, 'top')
+  const left = Math.max(mf.left, mt.left)
+  const ib = isoBounds(isoBoxes(plan))
+  const isoK = (c: Cell) => Math.min((c.w - 16) / (ib.maxX - ib.minX), (c.h - 40) / (ib.maxY - ib.minY))
   const fit = (k: number): Omit<OverallLayout, 'scale'> | null => {
     const fw = f.w * k, fh = f.h * k, sw = s.w * k, th = t.h * k
-    const width = gap + fw + gap + sw + gap
-    const height = gap + th + gap + fh + gap + 14
+    const sideX = left + fw + Math.max(mf.right, mt.right) + ms.left
+    const width = sideX + sw + ms.right
+    const frontY = mt.top + th + mt.bottom + mf.top
+    const height = frontY + fh + Math.max(mf.bottom, ms.bottom)
     if (width > area.w || height > area.h) return null
-    const frontY = gap + th + gap
-    const above: Cell = { x: gap + fw + gap, y: 8, w: area.w - (gap + fw + gap) - 8, h: frontY - 56 }
-    const right: Cell = { x: width, y: 8, w: area.w - width - 8, h: area.h - 16 }
-    const iso = [above, right].sort((a, b) => Math.min(b.w, b.h) - Math.min(a.w, a.h))[0]!
-    if (Math.min(iso.w, iso.h) < 170) return null
-    return { k, top: { x: gap, y: gap }, front: { x: gap, y: frontY }, side: { x: gap + fw + gap, y: frontY }, iso }
+    const above: Cell = { x: left + fw + Math.max(mt.right, 30), y: 8, w: area.w - (left + fw + Math.max(mt.right, 30)) - 8, h: frontY - Math.max(mf.top, ms.top) - 16 }
+    const right: Cell = { x: width + 8, y: 8, w: area.w - width - 16, h: area.h - 16 }
+    const below: Cell = { x: 8, y: height + 8, w: area.w - 16, h: area.h - height - 16 }
+    const iso = [above, right, below].filter(c => c.w > 120 && c.h > 120).sort((a, b) => isoK(b) - isoK(a))[0]
+    if (!iso || Math.min(iso.w, iso.h) < 140) return null
+    const free = iso === below || area.h - height < 90 ? undefined : below
+    return { k, top: { x: left, y: mt.top }, front: { x: left, y: frontY }, side: { x: sideX, y: frontY + (fh - s.h * k) }, iso, free }
   }
   for (const sc of SCALES) {
     const r = fit(100 / sc.n)
@@ -244,5 +391,5 @@ export function overallLayout(plan: Plan, area = { w: 1050, h: 700 }, gap = 72):
   }
   const sc = SCALES[SCALES.length - 1]!
   const k = 100 / sc.n
-  return { k, scale: sc, top: { x: gap, y: gap }, front: { x: gap, y: gap * 2 + t.h * k }, side: { x: gap * 2 + f.w * k, y: gap * 2 + t.h * k }, iso: { x: area.w - 260, y: 8, w: 250, h: 250 } }
+  return { k, scale: sc, top: { x: left, y: mt.top }, front: { x: left, y: 300 }, side: { x: left + f.w * k + 120, y: 300 }, iso: { x: area.w - 260, y: 8, w: 250, h: 250 } }
 }

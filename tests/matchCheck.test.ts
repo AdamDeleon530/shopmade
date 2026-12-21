@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { normalizeMatch, renderPng } from '../server/utils/matchCheck'
+import { frontSvg, isoSvg } from '../shared/utils/engine/svgString'
+import { buildPlan } from '../shared/utils/engine/plan'
+import { normalizeDesign } from '../server/utils/specWriter'
+import { hacienda } from './engine/specs'
+
+describe('match check', () => {
+  it('renders the design to PNG images the reviewer can see', () => {
+    const plan = buildPlan(hacienda, 'mid')
+    for (const svg of [frontSvg(plan), isoSvg(plan)]) {
+      const png = Buffer.from(renderPng(svg), 'base64')
+      expect(png.subarray(1, 4).toString()).toBe('PNG')
+      expect(png.length).toBeGreaterThan(2000)
+    }
+  })
+  it('limits what the reviewer returns', () => {
+    const m = normalizeMatch({ score: 140, matches: ['a', '', 3], fixes: Array(20).fill('x'), cannot: 'nope' })
+    expect(m).toEqual({ score: 100, matches: ['a'], fixes: Array(8).fill('x'), cannot: [] })
+  })
+})
+
+describe('design writer reads leg shape and size from the photos', () => {
+  it('keeps a turned profile, leg size and top thickness within buildable limits', () => {
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'T', table: { legStyle: 'turned', legSize: 4.9, topThickness: 2.5, apronHeight: 5.5,
+      legTopBlock: 0.05, legFootBlock: 0.15, legProfile: [{ at: 0, size: 0.8 }, { at: 0.3, size: 1.4 }, { at: 0.7, size: 0.5 }, { at: 1, size: 0.8 }] } }, { width: 96, depth: 40, height: 30 })
+    if (!('spec' in r) || r.spec.kind !== 'table') throw new Error('expected a table')
+    expect(r.spec.legs.size).toBe(5)
+    expect(r.spec.top.thick).toBe(1.5)
+    const sh = r.spec.legs.shape!
+    expect(sh.topBlock).toBeGreaterThanOrEqual((5.5 + 0.5) / (30 - 1.5)) // the square top holds the apron joint
+    expect(sh.profile!.every(p => p.size <= 1)).toBe(true)
+    const plan = buildPlan(r.spec, 'mid')
+    expect(plan.asserts.every(a => a.ok)).toBe(true)
+    expect(plan.parts.find(p => /legs/i.test(p.name))!.features!.some(f => f.kind === 'turned')).toBe(true)
+  })
+  it('gives tapered legs a taper that starts below the apron', () => {
+    const r = normalizeDesign({ kind: 'table', use: 'desk', name: 'D', table: { legStyle: 'tapered', taperStart: 0.95, taperFoot: 0.2 } }, { width: 48, depth: 24, height: 30 })
+    if (!('spec' in r) || r.spec.kind !== 'table') throw new Error('expected a table')
+    expect(r.spec.legs.shape!.taperStart!).toBeLessThan(1 - 3.5 / 28.5)
+    expect(r.spec.legs.shape!.foot).toBe(0.45)
+  })
+})

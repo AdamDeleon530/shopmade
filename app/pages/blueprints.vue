@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { BoardToBuy, Part, SheetToBuy } from '#shared/types/plan'
+import type { BoardToBuy, Detail, SheetToBuy } from '#shared/types/plan'
+import type { PartCellPlace } from '~/utils/partPages'
 import { buildPlan } from '#shared/utils/engine/plan'
 import { overallLayout } from '#shared/utils/engine/draw'
 import { decodeBlueprint } from '#shared/utils/blueprintLink'
@@ -17,7 +18,10 @@ const chunk = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a
 
 type SheetDef =
   | { kind: 'overall', title: string, scale: string }
-  | { kind: 'parts', title: string, scale: string, parts: Part[] }
+  | { kind: 'exploded', title: string, scale: string }
+  | { kind: 'details', title: string, scale: string, details: Detail[], start: number }
+  | { kind: 'notes', title: string, scale: string }
+  | { kind: 'parts', title: string, scale: string, cells: PartCellPlace[] }
   | { kind: 'cuts', title: string, scale: string, boards: BoardToBuy[], sheets: SheetToBuy[] }
   | { kind: 'lists', title: string, scale: string }
 
@@ -25,9 +29,13 @@ const layout = computed(() => (plan.value ? overallLayout(plan.value) : undefine
 const sheets = computed<SheetDef[]>(() => {
   const p = plan.value
   if (!p || !layout.value) return []
-  const out: SheetDef[] = [{ kind: 'overall', title: 'General arrangement', scale: `${layout.value.scale.label} (1:${layout.value.scale.n})` }]
-  const drawn = p.parts.filter(x => x.base)
-  for (const [i, parts] of chunk(drawn, 12).entries()) out.push({ kind: 'parts', title: `Part drawings${drawn.length > 12 ? ` ${i + 1}` : ''}`, scale: 'As dimensioned', parts })
+  const out: SheetDef[] = [
+    { kind: 'overall', title: 'General arrangement', scale: `${layout.value.scale.label} (1:${layout.value.scale.n})` },
+    { kind: 'exploded', title: 'Exploded view and parts', scale: 'Not to scale' }
+  ]
+  for (const [i, details] of chunk(p.details, 4).entries()) out.push({ kind: 'details', title: 'Joinery details', scale: 'Enlarged', details, start: i * 4 })
+  const pages = partPages(p.parts.filter(x => x.base))
+  for (const [i, cells] of pages.entries()) out.push({ kind: 'parts', title: `Part drawings${pages.length > 1 ? ` ${i + 1}` : ''}`, scale: 'As dimensioned', cells })
   if (p.boards.length <= 6 && p.sheets.length <= 5) {
     out.push({ kind: 'cuts', title: 'Cut diagrams', scale: 'Boards to one scale', boards: p.boards, sheets: p.sheets })
   } else {
@@ -35,6 +43,7 @@ const sheets = computed<SheetDef[]>(() => {
     for (const sheets of chunk(p.sheets, 5)) out.push({ kind: 'cuts', title: 'Sheet cut diagrams', scale: 'Sheets to one scale', boards: [], sheets })
   }
   out.push({ kind: 'lists', title: 'Cut and shopping lists', scale: 'None' })
+  out.push({ kind: 'notes', title: 'Notes and build steps', scale: 'None' })
   return out
 })
 
@@ -64,10 +73,15 @@ useSeoMeta({ title: () => plan.value ? `Blueprints: ${plan.value.spec.name}` : '
         <div class="phone-views no-print grid gap-4">
           <p class="text-[14px] text-graphite">Full sheets are easier on a bigger screen or printed. Here are the drawings one at a time.</p>
           <BlueprintViewCard v-for="v in (['iso', 'front', 'side', 'top'] as const)" :key="v" :plan="plan" :view="v" />
+          <figure class="bp overflow-hidden rounded-[14px]">
+            <svg viewBox="0 0 1050 700" class="block h-auto w-full" role="img" aria-label="Exploded view">
+              <BlueprintIso :plan="plan" :x="0" :y="0" :w="1050" :h="700" exploded balloons />
+            </svg>
+          </figure>
           <h2 class="stamp mt-4 text-[22px]">Parts</h2>
           <figure v-for="p in plan.parts.filter(x => x.base)" :key="p.letter" class="bp overflow-hidden rounded-[14px]">
-            <svg viewBox="0 0 262.5 233" class="block h-auto w-full" role="img" :aria-label="`Part ${p.letter}, ${p.name}`">
-              <BlueprintPartCell :part="p" :x="0" :y="0" :w="262.5" :h="233" />
+            <svg :viewBox="`0 0 ${cellSize(p).w} ${cellSize(p).h}`" class="block h-auto w-full" role="img" :aria-label="`Part ${p.letter}, ${p.name}`">
+              <BlueprintPartCell :part="p" :x="0" :y="0" :w="cellSize(p).w" :h="cellSize(p).h" />
             </svg>
           </figure>
         </div>
@@ -76,9 +90,12 @@ useSeoMeta({ title: () => plan.value ? `Blueprints: ${plan.value.spec.name}` : '
         <div class="sheets grid gap-6">
           <BlueprintSheet v-for="(s, i) in sheets" :key="i" :project="plan.spec.name" :title="s.title" :n="i + 1" :total="sheets.length" :scale="s.scale" :date="date">
             <BlueprintOverall v-if="s.kind === 'overall'" :plan="plan" :layout="layout!" />
-            <BlueprintParts v-else-if="s.kind === 'parts'" :parts="s.parts" />
+            <BlueprintExploded v-else-if="s.kind === 'exploded'" :plan="plan" />
+            <BlueprintDetails v-else-if="s.kind === 'details'" :details="s.details" :start="s.start" />
+            <BlueprintParts v-else-if="s.kind === 'parts'" :cells="s.cells" />
+            <BlueprintNotes v-else-if="s.kind === 'notes'" :plan="plan" />
             <BlueprintCuts v-else-if="s.kind === 'cuts'" :boards="s.boards" :sheets="s.sheets" />
-            <BlueprintLists v-else :plan="plan" />
+            <BlueprintLists v-else-if="s.kind === 'lists'" :plan="plan" />
           </BlueprintSheet>
         </div>
       </template>

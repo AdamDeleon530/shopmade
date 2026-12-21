@@ -163,3 +163,9 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.05; text-wrap: bal
   .no-print { display: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.bp .bp-hidden { fill: none; stroke-dasharray: 5 3; opacity: 0.85; }
+.bp .bp-glass { fill: color-mix(in srgb, var(--bp-fill) 35%, transparent); }
+.bp .bp-seam { stroke: var(--bp-line); stroke-width: 0.7; stroke-dasharray: 6 4; opacity: 0.8; vector-effect: non-scaling-stroke; }
+.bp .bp-center { stroke: var(--bp-muted); stroke-width: 0.7; stroke-dasharray: 14 4 3 4; fill: none; vector-effect: non-scaling-stroke; }
+.bp .bp-balloon { fill: var(--bp-bg); stroke: var(--bp-line); stroke-width: 1; }
+.bp .bp-face.round { fill: var(--bp-front); }

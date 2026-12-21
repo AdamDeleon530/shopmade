@@ -1,49 +1,145 @@
 <script setup lang="ts">
-import type { Part } from '#shared/types/plan'
+import type { Feature, Part } from '#shared/types/plan'
 import { fmtIn } from '#shared/utils/engine/fraction'
+import { legSilhouette } from '#shared/utils/engine/draw'
 
-/** One part drawn flat (length across, width up) with its sizes, thickness and grain */
+/**
+ * One part, fully dimensioned. Legs stand upright with their profile and the mortises (dashed);
+ * rails and aprons lie flat with tenons, pocket holes or dowels at the ends; long parts are broken
+ * in the middle so the ends stay big enough to read.
+ */
 const props = defineProps<{ part: Part, x: number, y: number, w: number, h: number }>()
 const MAKE: Record<Part['make'], string> = { 'as-is': 'Cut to length', rip: 'Rip, then cut', 'glue-up': 'Glue up', 'cut-from-sheet': 'Cut from sheet', buy: 'Buy' }
-const g = computed(() => {
-  const p = props.part
-  const room = { w: props.w - 70, h: props.h - 142 }
-  const k = Math.min(room.w / p.l, room.h / p.w)
-  const rw = p.l * k, rh = Math.max(p.w * k, 16)
-  const rx = props.x + 44 + (room.w - rw) / 2
-  const ry = props.y + 52 + (room.h - rh) / 2
-  return { rx, ry, rw, rh }
+const f = <K extends Feature['kind']>(k: K) => props.part.features?.find(x => x.kind === k) as Extract<Feature, { kind: K }> | undefined
+const fs = <K extends Feature['kind']>(k: K) => (props.part.features ?? []).filter(x => x.kind === k) as Array<Extract<Feature, { kind: K }>>
+const upright = computed(() => /legs?\b/i.test(props.part.name) && !!props.part.boxes.length && props.part.l > props.part.w * 3 && props.part.l > 12)
+
+const notes = computed(() => {
+  const out: string[] = []
+  const t = f('tenon'), p = f('pocket'), d = f('dowels'), sm = f('seams'), sl = f('slats')
+  if (t) out.push(`Tenons ${fmtIn(t.thick)} x ${fmtIn(t.width)} x ${fmtIn(t.length)} long, centered, both ends.`)
+  if (p) out.push(`${p.perEnd} pocket holes each end, on the inside face.`)
+  if (d) out.push(`${d.perEnd} dowels ${fmtIn(d.dia)} x ${fmtIn(d.depth * 2)} each end.`)
+  if (sm) out.push(`${sm.boards} boards about ${fmtIn(sm.boardW)} wide; dashed lines are glue seams.`)
+  if (sl) out.push(`Space ${sl.count} boards ${fmtIn(sl.gap)} apart.`)
+  for (const m of fs('mortise')) out.push(`Mortise for ${m.for}: ${fmtIn(m.thick)} x ${fmtIn(m.length)} x ${fmtIn(m.depth)} deep, ${fmtIn(m.fromTop)} from top, ${fmtIn(m.fromOutside)} from outside face.`)
+  if (props.part.notes && !t && !fs('mortise').length) out.push(props.part.notes)
+  return out
 })
-/** Notes wrapped to the cell: two lines at most */
+/** Notes wrapped to the cell width, at most `max` lines */
 const noteLines = computed(() => {
-  const words = (props.part.notes ?? '').split(/\s+/).filter(Boolean)
-  const max = Math.floor((props.w - 28) / 5.6)
-  const lines: string[] = ['']
-  for (const w of words) {
-    const cur = lines[lines.length - 1]!
-    if ((cur + ' ' + w).trim().length <= max) lines[lines.length - 1] = (cur + ' ' + w).trim()
-    else if (lines.length < 2) lines.push(w)
-    else { lines[1] = lines[1]!.slice(0, max - 1).replace(/\s*\S*$/, '') + '…'; break }
+  const per = Math.floor((upright.value ? props.w * 0.48 : props.w - 24) / 5.7)
+  const lines: string[] = []
+  for (const n of notes.value) {
+    let cur = ''
+    for (const w of n.split(/\s+/)) {
+      if ((cur + ' ' + w).trim().length > per) { lines.push(cur); cur = w } else cur = (cur + ' ' + w).trim()
+    }
+    if (cur) lines.push(cur)
   }
-  return lines.filter(Boolean)
+  const max = upright.value ? 14 : Math.max(2, Math.floor((props.h - 150) / 13) + 2)
+  return lines.length > max ? [...lines.slice(0, max - 1), lines[max - 1]!.replace(/\s*\S*$/, '') + '…'] : lines
+})
+
+// ---- flat parts: length across, width up; tenons stick out past the shoulders
+const flat = computed(() => {
+  const p = props.part
+  const t = f('tenon')
+  const ten = t?.length ?? 0
+  const bodyL = p.l - 2 * ten
+  const roomW = props.w - 90, roomH = Math.max(40, props.h - 112 - Math.min(noteLines.value.length, 4) * 13)
+  let k = Math.min(roomW / p.l, roomH / p.w)
+  // Break long, thin parts so they don't turn into a line
+  const broken = p.w * k < 22 && p.l / p.w > 8
+  if (broken) k = Math.min(roomH / p.w, (roomW * 0.42) / (ten + Math.min(bodyL / 2, p.w * 3)))
+  const rh = Math.max(p.w * k, 12)
+  const endL = broken ? Math.min(bodyL / 2, p.w * 3) : bodyL / 2
+  const rw = (endL * 2 + 2 * ten) * k + (broken ? 30 : 0)
+  const rx = props.x + 56 + (roomW - rw) / 2
+  const ry = props.y + 56 + (roomH - rh) / 2
+  return { k, rh, rw, rx, ry, ten: ten * k, tw: (t?.width ?? 0) * k, endL: endL * k, broken, gap: broken ? 30 : 0 }
+})
+
+// ---- upright legs: profile from the model, mortises dashed on the face
+const leg = computed(() => {
+  const p = props.part
+  const room = { w: props.w * 0.45 - 100, h: props.h - 100 }
+  const k = Math.min(room.h / p.l, room.w / p.w)
+  const lw = p.w * k, lh = p.l * k
+  const lx = props.x + 56 + (room.w - lw) / 2, ly = props.y + 70
+  const shape = p.features?.find(x => x.kind === 'turned' || x.kind === 'tapered')
+  const poly = shape ? legSilhouette(shape, p.w, p.l, true).map(([u, z]) => `${lx + u * k},${ly + (p.l - z) * k}`).join(' ') : undefined
+  const marks = fs('mortise').filter(m => m.face === 'long side').map(m => ({ y: ly + m.fromTop * k, h: m.length * k, x: lx + m.fromOutside * k, w: m.thick * k, m }))
+  const chain: number[] = [0]
+  for (const m of fs('mortise').filter(m => m.face === 'long side')) chain.push(m.fromTop, m.fromTop + m.length)
+  const t = f('turned')
+  if (t) chain.push(t.shape.topBlock * p.l, p.l - t.shape.footBlock * p.l)
+  const tp = f('tapered')
+  if (tp) chain.push(p.l - tp.start * p.l)
+  chain.push(p.l)
+  const uniq = [...new Set(chain.map(c => Math.round(c * 16) / 16))].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - a[i - 1]! > 0.2)
+  return { k, lw, lh, lx, ly, poly, marks, chain: uniq.map(c => ly + c * k), real: uniq }
 })
 </script>
 
 <template>
   <g>
     <rect :x="x + 4" :y="y + 4" :width="w - 8" :height="h - 8" class="bp-thin" opacity="0.35" rx="4" />
-    <circle :cx="x + 22" :cy="y + 24" r="12" class="bp-thin" />
+    <circle :cx="x + 22" :cy="y + 24" r="12" class="bp-balloon" />
     <text :x="x + 22" :y="y + 28.5" text-anchor="middle" class="bp-letter">{{ part.letter }}</text>
-    <text :x="x + 42" :y="y + 22" class="bp-label">{{ part.name }}<tspan class="bp-note"> × {{ part.qty }}</tspan></text>
-    <text :x="x + 42" :y="y + 38" class="bp-note">{{ MAKE[part.make] }}: {{ part.stock.name }}, {{ fmtIn(part.t) }} thick</text>
-    <rect :x="g.rx" :y="g.ry" :width="g.rw" :height="g.rh" class="bp-part" />
-    <!-- Grain runs along the length -->
-    <template v-if="part.make !== 'buy'">
-      <path :d="`M${g.rx + g.rw * 0.3} ${g.ry + g.rh / 2 + (g.rh >= 34 && g.rw > 120 ? 6 : 0)}H${g.rx + g.rw * 0.7}m-6 -3l6 3l-6 3`" class="bp-grain" />
-      <text v-if="g.rh >= 34 && g.rw > 120" :x="g.rx + g.rw / 2" :y="g.ry + g.rh / 2 - 3" text-anchor="middle" class="bp-note">GRAIN</text>
+    <text :x="x + 42" :y="y + 22" class="bp-label">{{ part.name }}<tspan class="bp-note"> × {{ part.qty }}, {{ fmtIn(part.t) }} thick</tspan></text>
+    <text :x="x + 42" :y="y + 38" class="bp-note">{{ MAKE[part.make] }}: {{ part.stock.name }}<tspan v-if="part.boards && part.boards > 1"> × {{ part.boards }}</tspan>, {{ part.stock.material }}</text>
+
+    <!-- Upright leg -->
+    <template v-if="upright">
+      <polygon v-if="leg.poly" :points="leg.poly" class="bp-part" />
+      <rect v-else :x="leg.lx" :y="leg.ly" :width="leg.lw" :height="leg.lh" class="bp-part" />
+      <rect v-for="(m, i) in leg.marks" :key="i" :x="m.x" :y="m.y" :width="Math.max(m.w, 2)" :height="m.h" class="bp-hidden" style="stroke: var(--bp-line)" />
+      <BlueprintChain dir="v" :at="leg.lx + leg.lw + 30" :edge="leg.lx + leg.lw" :marks="leg.chain" :real="leg.real" />
+      <BlueprintChain dir="v" :at="leg.lx - 26" :edge="leg.lx" :marks="[leg.ly, leg.ly + leg.lh]" :real="[0, part.l]" />
+      <BlueprintChain dir="h" :at="leg.ly - 10" :edge="leg.ly" :marks="[leg.lx, leg.lx + leg.lw]" :real="[0, part.w]" :labels="['SQ']" />
     </template>
-    <BlueprintDim dir="h" :x1="g.rx" :y1="g.ry + g.rh" :x2="g.rx + g.rw" :y2="g.ry + g.rh" :at="g.ry + g.rh + 22" :text="fmtIn(part.l)" />
-    <BlueprintDim dir="v" :x1="g.rx" :y1="g.ry" :x2="g.rx" :y2="g.ry + g.rh" :at="g.rx - 18" :text="fmtIn(part.w)" />
-    <text v-for="(line, i) in noteLines" :key="i" :x="x + 14" :y="y + h - 30 + i * 14" class="bp-note">{{ line }}</text>
+
+    <!-- Flat part -->
+    <template v-else>
+      <g>
+        <!-- left end -->
+        <rect v-if="flat.ten" :x="flat.rx" :y="flat.ry + (flat.rh - flat.tw) / 2" :width="flat.ten" :height="flat.tw" class="bp-part" />
+        <rect :x="flat.rx + flat.ten" :y="flat.ry" :width="flat.endL" :height="flat.rh" class="bp-part" />
+        <!-- right end -->
+        <rect :x="flat.rx + flat.ten + flat.endL + flat.gap" :y="flat.ry" :width="flat.endL" :height="flat.rh" class="bp-part" />
+        <rect v-if="flat.ten" :x="flat.rx + flat.ten + 2 * flat.endL + flat.gap" :y="flat.ry + (flat.rh - flat.tw) / 2" :width="flat.ten" :height="flat.tw" class="bp-part" />
+        <!-- join the body when not broken; break marks when it is -->
+        <path v-if="!flat.broken" :d="`M${flat.rx + flat.ten + flat.endL} ${flat.ry + 1}v${flat.rh - 2}`" stroke="var(--bp-fill)" stroke-width="3" />
+        <template v-else>
+          <path :d="`M${flat.rx + flat.ten + flat.endL + 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
+          <path :d="`M${flat.rx + flat.ten + flat.endL + flat.gap - 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
+        </template>
+        <!-- glue seams -->
+        <template v-if="f('seams')">
+          <path v-for="i in f('seams')!.boards - 1" :key="i" :d="`M${flat.rx} ${flat.ry + (flat.rh * i) / f('seams')!.boards}h${flat.rw}`" class="bp-seam" />
+        </template>
+        <!-- pocket holes and dowels at the ends -->
+        <template v-if="f('pocket')">
+          <template v-for="i in f('pocket')!.perEnd" :key="`p${i}`">
+            <rect :x="flat.rx + 6" :y="flat.ry + (flat.rh * i) / (f('pocket')!.perEnd + 1) - 2" width="12" height="4" rx="2" class="bp-thin" />
+            <rect :x="flat.rx + flat.rw - 18" :y="flat.ry + (flat.rh * i) / (f('pocket')!.perEnd + 1) - 2" width="12" height="4" rx="2" class="bp-thin" />
+          </template>
+        </template>
+        <template v-if="f('dowels')">
+          <template v-for="i in f('dowels')!.perEnd" :key="`d${i}`">
+            <path :d="`M${flat.rx} ${flat.ry + (flat.rh * i) / 3}h-12M${flat.rx + flat.rw} ${flat.ry + (flat.rh * i) / 3}h12`" class="bp-hidden" style="stroke: var(--bp-line); stroke-width: 3" />
+          </template>
+        </template>
+        <!-- grain -->
+        <path v-if="part.make !== 'buy' && flat.rh >= 18" :d="`M${flat.rx + flat.rw * 0.2} ${flat.ry + flat.rh / 2}H${flat.rx + flat.rw * 0.38}m-6 -3l6 3l-6 3`" class="bp-grain" />
+      </g>
+      <!-- dimensions -->
+      <BlueprintChain dir="h" :at="flat.ry + flat.rh + 26" :edge="flat.ry + flat.rh" :marks="[flat.rx, flat.rx + flat.rw]" :real="[0, part.l]" :labels="[flat.broken ? 'OVERALL (BROKEN)' : 'OVERALL']" />
+      <BlueprintChain v-if="flat.ten" dir="h" :at="flat.ry - 12" :edge="flat.ry" :marks="[flat.rx, flat.rx + flat.ten]" :real="[0, f('tenon')!.length]" />
+      <BlueprintChain dir="v" :at="flat.rx - 22" :edge="flat.rx" :marks="[flat.ry, flat.ry + flat.rh]" :real="[0, part.w]" />
+    </template>
+
+    <text v-for="(line, i) in noteLines" :key="i" :x="upright ? x + w * 0.5 : x + 14" :y="upright ? y + 76 + i * 14 : y + h - 14 - (noteLines.length - 1 - i) * 13" class="bp-note">{{ line }}</text>
   </g>
 </template>

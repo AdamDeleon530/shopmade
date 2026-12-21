@@ -13,13 +13,29 @@ export interface Size { width: number, depth: number, height: number }
 
 // ---------------------------------------------------------------- templates
 
+/**
+ * How a leg is shaped, read from the photo. Heights are fractions of the leg's height from the floor;
+ * sizes are fractions of the leg's square size.
+ */
+export interface LegShape {
+  /** Square part left at the top (where aprons join) and at the foot */
+  topBlock: number
+  footBlock: number
+  /** Turned legs: the round profile between the blocks, bottom to top (at 0..1 of the turned length) */
+  profile?: Array<{ at: number, size: number }>
+  /** Tapered legs: where the taper starts (fraction of height) and the size at the floor */
+  taperStart?: number
+  foot?: number
+}
+
 export interface TableSpec {
   kind: 'table'
   /** dining, coffee, console, side, desk or bench: sets sensible defaults */
   use: 'dining' | 'coffee' | 'console' | 'side' | 'desk' | 'bench'
   size: Size
-  top: { boards: 'wide' | 'narrow', overhangEnd: number, overhangSide: number }
-  legs: { style: 'square' | 'L' | 'tapered' | 'turned', inset: number }
+  top: { boards: 'wide' | 'narrow', overhangEnd: number, overhangSide: number, thick?: number }
+  /** size: square size of the leg in inches, read from the photo's proportions */
+  legs: { style: 'square' | 'L' | 'tapered' | 'turned', inset: number, size?: number, shape?: LegShape }
   apron: { height: number, setback: number } | null
   lowerShelf: { height: number, gap: number } | null
   stretchers: 'none' | 'ends' | 'H'
@@ -47,6 +63,20 @@ export type DesignSpec = (TableSpec | CaseSpec) & {
 }
 
 // ---------------------------------------------------------------- outputs
+
+/**
+ * Drawing features. Positions on a part are measured along its length from the top end (legs)
+ * or from the left end (everything else).
+ */
+export type Feature =
+  | { kind: 'turned', shape: LegShape }
+  | { kind: 'tapered', start: number, foot: number }
+  | { kind: 'tenon', length: number, thick: number, width: number }
+  | { kind: 'mortise', face: string, fromTop: number, length: number, thick: number, depth: number, fromOutside: number, for: string }
+  | { kind: 'pocket', perEnd: number }
+  | { kind: 'dowels', perEnd: number, dia: number, depth: number }
+  | { kind: 'seams', boards: number, boardW: number }
+  | { kind: 'slats', count: number, gap: number }
 
 export type StockKind = 'board' | 'sheet' | 'buy'
 
@@ -77,6 +107,8 @@ export interface Part {
   notes?: string
   /** Where each copy sits in the model (shoulder-to-shoulder; tenons are not modeled) */
   boxes: Box[]
+  /** What to draw on the part drawing and in details: shape, tenons, mortises, holes, glue seams */
+  features?: Feature[]
   /** Part of the photo-faithful design (false = an upgrade the customer toggled on) */
   base: boolean
 }
@@ -127,9 +159,47 @@ export interface Plan {
   cost: { low: number, high: number }
   /** Stack-ups and overlap tests the engine ran on its own model */
   asserts: Array<{ what: string, ok: boolean }>
+  /** Dimension chains for the drawings, in model inches */
+  dims: DimChain[]
+  /** Joint details for the joinery sheet */
+  details: Detail[]
+  notes: string[]
+  steps: string[]
 }
+
+/** A row of dimensions on one view: marks along an axis, drawn `row` steps out from the view */
+export interface DimChain {
+  view: 'front' | 'side' | 'top'
+  axis: 'h' | 'v'
+  side: 'below' | 'above' | 'left' | 'right' | 'inside'
+  row: number
+  /** For side 'inside': where the line sits, in model inches across the axis (a height for h) */
+  at?: number
+  /** Positions along the axis (x for h; height z, or depth y on the top view, for v) */
+  marks: number[]
+  /** Words after each span's size, e.g. "OVERALL"; null draws the span with no text */
+  labels?: Array<string | null | undefined>
+}
+
+export type Detail =
+  | { kind: 'leg-corner', legSize: number, apronT: number, setback: number, joinery: Joinery, tenon?: { length: number, thick: number } , label: string }
+  | { kind: 'apron-joint', legSize: number, apronH: number, apronT: number, joinery: Joinery, tenon?: { length: number, thick: number, width: number }, label: string }
+  | { kind: 'top-attach', topT: number, apronH: number, apronT: number, how: 'figure8' | 'clips' | 'screws', label: string }
+  | { kind: 'shelf', railH: number, shelfT: number, label: string }
+  | { kind: 'case-corner', t: number, joinery: Joinery, label: string }
+  | { kind: 'drawer', front: number, boxT: number, slide: number, label: string }
 
 /** What the design writer returns: a design (with whether its size was estimated) or why it can't plan the piece */
 export type DesignResult =
-  | { spec: DesignSpec, sizeEstimated: boolean }
+  | { spec: DesignSpec, sizeEstimated: boolean, match?: DesignMatch }
   | { unsupported: true, reason: string }
+
+/** What the match check found comparing the drawn design with the photos */
+export interface DesignMatch {
+  score: number
+  matches: string[]
+  /** Differences found on the first drawing and corrected in this design */
+  fixed: string[]
+  /** Differences the plan can't draw */
+  cannot: string[]
+}

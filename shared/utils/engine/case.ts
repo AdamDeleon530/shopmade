@@ -167,7 +167,48 @@ export function buildCase(spec: CaseSpec, tier: Tier, joinery: Joinery): Templat
 
   if (spec.back === 'none') upgrades.push({ id: 'back', title: 'Add a back panel', why: 'Stops racking and hides the wall.', adds: '1/4" plywood back' })
   upgrades.push({ id: 'soft-close', title: 'Soft-close hardware', why: 'Quieter doors and drawers.', adds: 'Soft-close slides and hinges' })
-  return { parts, asserts, checks, upgrades }
+  // ---- dimension chains: the fronts set the chains; overall sizes go outside
+  const fronts = parts.filter(p => /fronts|doors/i.test(p.name)).flatMap(p => p.boxes)
+  const uniq = (a: number[]) => [...new Set(a.map(r16))].sort((x, y) => x - y)
+  const xs = uniq([0, W, o, W - o, ...fronts.flatMap(b => [b.x, b.x + b.dx])].filter((v, i, a) => a.every(u => u === v || Math.abs(u - v) > 0.3)))
+  const zs = uniq([0, bh, H, ...fronts.flatMap(b => [b.z, b.z + b.dz])].filter((v, i, a) => a.every(u => u === v || Math.abs(u - v) > 0.3)))
+  const dims: TemplateResult['dims'] = [
+    { view: 'front', axis: 'h', side: 'above', row: 0, marks: xs.length > 2 && xs.length < 14 ? xs : [0, W] },
+    { view: 'front', axis: 'h', side: 'below', row: 0, marks: [0, W], labels: ['OVERALL'] },
+    { view: 'front', axis: 'v', side: 'left', row: 0, marks: [0, H], labels: ['HEIGHT'] },
+    { view: 'front', axis: 'v', side: 'right', row: 0, marks: zs.length > 2 && zs.length < 16 ? zs : [0, H] },
+    { view: 'side', axis: 'h', side: 'below', row: 0, marks: [0, D], labels: ['OVERALL'] },
+    { view: 'side', axis: 'v', side: 'right', row: 0, marks: uniq([0, bh, bh + ch, H]) },
+    { view: 'top', axis: 'h', side: 'below', row: 0, marks: [0, W], labels: [null] },
+    { view: 'top', axis: 'v', side: 'right', row: 0, marks: [0, D] }
+  ]
+  const drawerBox = parts.find(p => p.name === 'Drawer box sides')
+  const details: TemplateResult['details'] = [
+    { kind: 'case-corner', t, joinery, label: 'CARCASS CORNER, SECTION' },
+    ...(drawerBox ? [{ kind: 'drawer' as const, front: 0.75, boxT: 0.5, slide: drawerBox.l, label: 'DRAWER, SECTION THROUGH THE SIDE' }] : []),
+    ...(spec.top ? [{ kind: 'top-attach' as const, topT, apronH: 0, apronT: t, how: (ply ? 'screws' : 'figure8') as 'screws' | 'figure8', label: 'TOP ATTACHMENT, SECTION' }] : [])
+  ]
+  const jName = { pocket: 'pocket screws and glue', screws: 'glue and screws', dowels: 'dowels and glue', mortise: 'dados and glue' }[joinery]
+  const notes = [
+    'All dimensions in inches. Plywood runs thinner than its name; measure it and adjust dado widths.',
+    `Carcass joints: ${jName}. The back squares the box, so cut it square and fit it last.`,
+    drawerBox ? `Buy the drawer slides first (${fmtIn(drawerBox.l)}) and check their clearance before cutting drawer parts.` : '',
+    'Fronts are full overlay with 1/8" gaps. Size them from the built box, not only from these drawings.'
+  ].filter(Boolean)
+  const steps = [
+    ply ? 'Break the plywood into strips on the cut diagrams, rips first, then crosscut the parts.' : 'Glue up any wide panels, then cut the parts.',
+    ply ? 'Edge-band the exposed front edges.' : '',
+    'Assemble the box: sides to top and bottom, then dividers. Check the diagonals.',
+    'Fit the back to square the box.',
+    spec.base.style === 'legs' ? 'Attach the legs to the bottom.' : spec.base.style === 'plinth' ? 'Build the plinth and set the box on it.' : '',
+    drawerBox ? 'Build the drawer boxes, mount the slides, then fit the drawers.' : '',
+    spec.bays.some(b => b.door !== 'none') ? 'Drill the hinge cups and hang the doors.' : '',
+    'Attach the fronts with 1/8" gaps, using spacers.',
+    spec.top ? 'Attach the top from inside.' : '',
+    'Sand, finish, and add the pulls.'
+  ].filter(Boolean)
+
+  return { parts, asserts, checks, upgrades, dims, details, notes, steps }
 }
 
 function jn(j: Joinery) {

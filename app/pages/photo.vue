@@ -92,7 +92,7 @@ async function runDesign() {
   designing.value = true
   designError.value = ''
   try {
-    const res = await $fetch<DesignResult>('/api/design', { method: 'POST', timeout: 90_000, body: { checkId: check.value.id, answers: answers.value, size: sizeBody() } })
+    const res = await $fetch<DesignResult>('/api/design', { method: 'POST', timeout: 125_000, body: { checkId: check.value.id, answers: answers.value, size: sizeBody() } })
     if (mine === seq) design.value = res
   } catch (e: any) {
     if (mine === seq) designError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
@@ -208,14 +208,14 @@ async function save() {
 
       <template v-else>
         <div class="mt-6 flex flex-wrap items-center gap-3" aria-live="polite">
-          <p v-if="designing" class="text-graphite">Planning the build: choosing the design, then cutting it from store-bought lumber…</p>
+          <p v-if="designing" class="text-graphite">Planning the build: designing from the photos, then a reviewer checks a drawing against them. About a minute…</p>
           <p v-else-if="designError" role="alert" class="text-pencil">{{ designError }}</p>
           <UButton v-if="designError" variant="outline" color="neutral" class="min-h-11" @click="runDesign">Try again</UButton>
         </div>
         <p v-if="design && 'unsupported' in design" role="note" class="mt-6 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
           {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
         </p>
-        <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" />
+        <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" />
         <PhotoCheckPanel v-model:answers="answers" :check="check" />
         <div class="mt-8 grid gap-2 sm:max-w-[360px]">
           <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!plan" @click="save">

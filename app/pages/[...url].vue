@@ -115,7 +115,7 @@ async function runDesign() {
   designError.value = ''
   try {
     const res = await $fetch<DesignResult & { cached: boolean }>('/api/design', {
-      method: 'POST', timeout: 90_000,
+      method: 'POST', timeout: 125_000,
       body: { checkId: check.value.id, answers: answers.value, size: effectiveSize.value, piece: piecePicked.value ? selectedPiece.value?.name : undefined }
     })
     if (seq === designSeq) design.value = res
@@ -177,7 +177,7 @@ const steps = computed<Step[]>(() => {
             ? { label: 'No photos to check', state: 'problem', detail: 'Upload your own photos instead.' }
             : { label: 'Checking each part against the photos', state: 'todo' },
     designing.value
-      ? { label: 'Planning the build', state: 'now', detail: 'Choosing the design, then cutting it from store-bought lumber.' }
+      ? { label: 'Planning the build', state: 'now', detail: 'Designing from the photos, then a reviewer checks a drawing against them. About a minute.' }
       : designError.value
         ? { label: 'Plan didn\'t finish', state: 'problem', detail: designError.value }
         : design.value && 'unsupported' in design.value
@@ -435,7 +435,7 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           <p v-if="design && 'unsupported' in design" role="note" class="mt-8 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
             {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
           </p>
-          <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :store-price="product?.price?.amount" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" />
+          <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :store-price="product?.price?.amount" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" />
           <PhotoCheckPanel v-if="check" v-model:answers="answers" :check="check" />
       </div>
     </main>

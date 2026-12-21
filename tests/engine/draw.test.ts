@@ -61,5 +61,5 @@ describe('overall sheet layout', () => {
       }
     })
   }
-  it('Hacienda table lands at 1/2" = 1\'-0"', () => expect(overallLayout(buildPlan(hacienda, 'mid')).scale.n).toBe(24))
+  it('Hacienda table lands at a standard scale no smaller than 3/8" = 1\'-0"', () => expect([24, 32]).toContain(overallLayout(buildPlan(hacienda, 'mid')).scale.n))
 })

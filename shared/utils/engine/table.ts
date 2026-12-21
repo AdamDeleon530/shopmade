@@ -1,4 +1,4 @@
-import type { Box, Check, Joinery, Part, TableSpec, Tier, Upgrade } from '../../types/plan'
+import type { Box, Check, Detail, DimChain, Feature, Joinery, LegShape, Part, TableSpec, Tier, Upgrade } from '../../types/plan'
 import { boardStock, postStock, TIERS, widthFor } from './stock'
 import { fmtIn, r16 } from './fraction'
 
@@ -12,7 +12,45 @@ export interface TableOverrides {
 }
 
 type Draft = Omit<Part, 'letter'>
-export interface TemplateResult { parts: Draft[], asserts: Array<{ what: string, ok: boolean }>, checks: Check[], upgrades: Upgrade[] }
+export interface TemplateResult {
+  parts: Draft[]
+  asserts: Array<{ what: string, ok: boolean }>
+  checks: Check[]
+  upgrades: Upgrade[]
+  dims: DimChain[]
+  details: Detail[]
+  notes: string[]
+  steps: string[]
+}
+
+/** A classic vase-turned leg, used when the photo reading gave no profile */
+export const DEFAULT_TURNED: LegShape = {
+  topBlock: 0.22, footBlock: 0.16,
+  profile: [
+    { at: 0, size: 0.8 }, { at: 0.06, size: 0.92 }, { at: 0.1, size: 0.7 }, { at: 0.35, size: 0.62 },
+    { at: 0.62, size: 0.9 }, { at: 0.78, size: 0.66 }, { at: 0.86, size: 0.74 }, { at: 0.9, size: 0.6 }, { at: 0.95, size: 0.85 }, { at: 1, size: 0.8 }
+  ]
+}
+
+/** Clamp a photo-read leg shape to something buildable */
+export function cleanShape(style: TableSpec['legs']['style'], shape: LegShape | undefined, apronFrac: number): LegShape | undefined {
+  const c = (n: unknown, lo: number, hi: number, d: number) => typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d
+  if (style === 'turned') {
+    const topBlock = c(shape?.topBlock, Math.max(0.08, apronFrac), 0.45, Math.max(DEFAULT_TURNED.topBlock, apronFrac))
+    const footBlock = c(shape?.footBlock, 0, 0.3, DEFAULT_TURNED.footBlock)
+    let profile = (shape?.profile ?? []).filter(p => p && typeof p.at === 'number' && typeof p.size === 'number')
+      .map(p => ({ at: c(p.at, 0, 1, 0), size: c(p.size, 0.3, 1, 0.8) })).sort((a, b) => a.at - b.at)
+    if (profile.length < 3) profile = DEFAULT_TURNED.profile!
+    if (profile[0]!.at > 0) profile.unshift({ at: 0, size: profile[0]!.size })
+    if (profile[profile.length - 1]!.at < 1) profile.push({ at: 1, size: profile[profile.length - 1]!.size })
+    return { topBlock, footBlock, profile }
+  }
+  if (style === 'tapered') {
+    const taperStart = c(shape?.taperStart, 0.3, 1 - apronFrac, 1 - apronFrac - 0.03)
+    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65) }
+  }
+  return undefined
+}
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
 const box = (x: number, y: number, z: number, dx: number, dy: number, dz: number): Box => ({ x, y, z, dx, dy, dz })
@@ -26,16 +64,16 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const heavy = spec.use === 'dining' || spec.use === 'bench' || spec.use === 'coffee'
 
   // ---- top
-  const thickTop = o.topT ?? (heavy ? TIERS[tier].thick.t : 0.75)
+  const thickTop = o.topT ?? spec.top.thick ?? (heavy ? TIERS[tier].thick.t : 0.75)
   const topStock = boardStock(tier, thickTop >= 1.4 ? 'thick' : 'thin', o.topBoardW ?? (spec.top.boards === 'wide' ? 7.25 : 5.5))
-  const topT = o.topT ?? topStock.t
+  const topT = o.topT ?? (spec.top.thick && spec.top.thick > topStock.t + 0.1 ? spec.top.thick : topStock.t)
   const bw = o.topBoardW ?? topStock.w
   const nTop = Math.ceil((D - 1e-6) / bw)
   const legH = H - topT
 
   // ---- legs
   const square = spec.legs.style !== 'L'
-  const s = o.legSize ?? (spec.legs.style === 'L' ? 3.5 : (heavy || spec.use === 'console' || spec.use === 'desk' ? postStock(tier).t : 1.5))
+  const s = o.legSize ?? (spec.legs.style === 'L' ? 3.5 : spec.legs.size ?? (heavy || spec.use === 'console' || spec.use === 'desk' ? postStock(tier).t : 1.5))
   const oe = spec.top.overhangEnd + spec.legs.inset
   const os = spec.top.overhangSide + spec.legs.inset
   const Lx = W - 2 * oe // outside of legs, long way
@@ -45,7 +83,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
 
   parts.push({
     name: 'Top', qty: 1, stock: { ...topStock, t: topT, w: bw }, t: topT, w: D, l: W,
-    make: nTop > 1 ? 'glue-up' : 'as-is', boards: nTop,
+    make: nTop > 1 ? 'glue-up' : 'as-is', boards: nTop, features: nTop > 1 ? [{ kind: 'seams', boards: nTop, boardW: D / nTop }] : [],
     notes: nTop > 1 ? `Glue ${nTop} boards edge to edge (${fmtIn(nTop * bw)} wide), rip to ${fmtIn(D)}, then cut to ${fmtIn(W)}. Cut boards 2" long and trim after glue-up.` : undefined,
     boxes: [box(0, 0, legH, W, D, topT)], base: true
   })
@@ -60,19 +98,27 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     parts.push({ name: 'Leg side boards', qty: 4, stock: face, t, w: r16(a - t), l: legH, make: 'rip',
       notes: `Rip from the same 1x${widthFor(a)?.nominal ?? 4} to ${fmtIn(a - t)}.`,
       boxes: legX.flatMap(x => legY.map(y => box(x === legX[0] ? x : x + a - t, y === legY[0] ? y + t : y, 0, t, a - t, legH))), base: true })
-  } else if (spec.legs.style === 'turned') {
-    parts.push({ name: 'Turned legs (buy)', qty: 4, stock: { kind: 'buy', name: `turned leg ${fmtIn(s)} x ${fmtIn(Math.ceil(legH + 1), '')}"`, material: TIERS[tier].post.material, t: s, w: s },
+  }
+  const apronFrac = spec.apron ? (spec.apron.height + 0.5) / legH : 0.12
+  const shape = cleanShape(spec.legs.style, spec.legs.shape, apronFrac)
+  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot! }] : []
+  if (spec.legs.style === 'turned') {
+    parts.push({ name: 'Turned legs (buy)', features: legFeatures, qty: 4, stock: { kind: 'buy', name: `turned leg ${fmtIn(s)} x ${fmtIn(Math.ceil(legH + 1), '')}"`, material: TIERS[tier].post.material, t: s, w: s },
       t: s, w: s, l: r16(legH), make: 'buy', notes: `Buy pre-turned legs at least ${fmtIn(legH + 1)} long and trim to ${fmtIn(legH)}, or turn your own on a lathe.`,
       boxes: legX.flatMap(x => legY.map(y => box(x, y, 0, s, s, legH))), base: true })
-  } else {
-    const stock = s >= 2.9 ? postStock(tier) : boardStock(tier, 'thick', s)
-    parts.push({ name: spec.legs.style === 'tapered' ? 'Legs (tapered)' : 'Legs', qty: 4, stock, t: s, w: s, l: r16(legH),
+  } else if (spec.legs.style !== 'L') {
+    const post = postStock(tier)
+    const stock = s > post.t + 0.05 ? { ...post, name: `${fmtIn(s, '')}" square leg blank (glued up)`, t: s, w: s } : s >= 2.4 ? post : boardStock(tier, 'thick', s)
+    parts.push({ name: spec.legs.style === 'tapered' ? 'Legs (tapered)' : 'Legs', qty: 4, stock, t: s, w: s, l: r16(legH), features: legFeatures,
       make: stock.t > s + 0.05 ? 'rip' : 'as-is',
-      notes: spec.legs.style === 'tapered' ? 'Taper the two inside faces below the apron to about two thirds of the width at the floor.' : undefined,
+      notes: shape?.taperStart ? `Taper the two inside faces from ${fmtIn(legH * shape.taperStart)} above the floor down to ${fmtIn(s * shape.foot!)} at the foot. Cut joinery before tapering.` : undefined,
       boxes: legX.flatMap(x => legY.map(y => box(x, y, 0, s, s, legH))), base: true })
   }
 
   // ---- aprons
+  let apronInfo: { ah: number, at: number, sb: number, z: number } | undefined
+  let shelfInfo: { zr: number, top: number } | undefined
+  let stretcherInfo: { z: number, t: number } | undefined
   const mortise = joinery === 'mortise'
   const ten = o.tenon ?? { long: 1, end: 1 }
   const longShoulder = Lx - 2 * s
@@ -83,10 +129,11 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     const stock = o.apronT ? { ...boardStock(tier, 'thin', ah), t: at } : boardStock(tier, 'thin', ah)
     const sb = spec.apron.setback
     const z = legH - ah
-    parts.push({ name: 'Long aprons', qty: 2, stock, t: at, w: ah, l: r16(longShoulder + (mortise ? 2 * ten.long : 0)),
+    apronInfo = { ah, at, sb, z }
+    parts.push({ name: 'Long aprons', qty: 2, stock, t: at, w: ah, l: r16(longShoulder + (mortise ? 2 * ten.long : 0)), features: jointFeatures(joinery, ten.long, at, ah),
       make: stock.w > ah + 0.05 ? 'rip' : 'as-is', notes: joinNote(joinery, ten.long),
       boxes: [box(oe + s, os + sb, z, longShoulder, at, ah), box(oe + s, D - os - sb - at, z, longShoulder, at, ah)], base: true })
-    parts.push({ name: 'End aprons', qty: 2, stock, t: at, w: ah, l: r16(endShoulder + (mortise ? 2 * ten.end : 0)),
+    parts.push({ name: 'End aprons', qty: 2, stock, t: at, w: ah, l: r16(endShoulder + (mortise ? 2 * ten.end : 0)), features: jointFeatures(joinery, ten.end, at, ah),
       make: stock.w > ah + 0.05 ? 'rip' : 'as-is', notes: joinNote(joinery, ten.end),
       boxes: [box(oe + sb, os + s, z, at, endShoulder, ah), box(W - oe - sb - at, os + s, z, at, endShoulder, ah)], base: true })
   }
@@ -97,13 +144,14 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     const rail = boardStock(tier, 'thin', 3.5)
     const top = spec.lowerShelf.height
     const zr = top - shelfT - 3.5
-    parts.push({ name: 'Shelf rails', qty: 2, stock: rail, t: 0.75, w: 3.5, l: r16(longShoulder + (mortise ? 2 * ten.long : 0)), make: 'as-is',
+    shelfInfo = { zr, top }
+    parts.push({ name: 'Shelf rails', qty: 2, stock: rail, t: 0.75, w: 3.5, l: r16(longShoulder + (mortise ? 2 * ten.long : 0)), make: 'as-is', features: jointFeatures(joinery, ten.long, 0.75, 3.5),
       notes: joinNote(joinery, ten.long), boxes: [box(oe + s, os, zr, longShoulder, 0.75, 3.5), box(oe + s, D - os - 0.75, zr, longShoulder, 0.75, 3.5)], base: true })
     const sbw = 5.5
     const gap = spec.lowerShelf.gap
     const n = Math.max(1, Math.floor((longShoulder + gap) / (sbw + gap)))
     const real = n > 1 ? (longShoulder - n * sbw) / (n - 1) : 0
-    parts.push({ name: 'Shelf boards', qty: n, stock: boardStock(tier, 'thin', sbw), t: shelfT, w: sbw, l: r16(Ly), make: 'as-is',
+    parts.push({ name: 'Shelf boards', qty: n, stock: boardStock(tier, 'thin', sbw), t: shelfT, w: sbw, l: r16(Ly), make: 'as-is', features: [{ kind: 'slats', count: n, gap: real }],
       notes: `Space ${n} boards ${fmtIn(real)} apart between the legs; screw down into the rails.`,
       boxes: Array.from({ length: n }, (_, i) => box(oe + s + i * (sbw + real), os, top - shelfT, sbw, Ly, shelfT)), base: true })
     if (Ly > 30) checks.push({ id: 'shelf-span', level: 'warn', title: 'Long shelf boards', detail: `Shelf boards span ${fmtIn(Ly)} between rails. Fine for blankets and baskets; for heavy loads add a center rail.` })
@@ -113,7 +161,8 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   if (spec.stretchers !== 'none') {
     const st = boardStock(tier, 'thick', 3.5)
     const z = spec.lowerShelf ? 3 : 4
-    parts.push({ name: 'End stretchers', qty: 2, stock: st, t: st.t, w: 3.5, l: r16(endShoulder + (mortise ? 2 * ten.end : 0)), make: 'as-is',
+    stretcherInfo = { z, t: st.t }
+    parts.push({ name: 'End stretchers', qty: 2, stock: st, t: st.t, w: 3.5, l: r16(endShoulder + (mortise ? 2 * ten.end : 0)), make: 'as-is', features: jointFeatures(joinery, ten.end, st.t, 3.5),
       notes: joinNote(joinery, ten.end), boxes: [box(oe + (s - st.t) / 2, os + s, z, st.t, endShoulder, 3.5), box(W - oe - s + (s - st.t) / 2, os + s, z, st.t, endShoulder, 3.5)], base: true })
     if (spec.stretchers === 'H') {
       const inner = s / 2 + st.t / 2
@@ -122,6 +171,78 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
         notes: 'Runs between the end stretchers at the middle of the table.', boxes: [box(oe + inner, D / 2 - st.t / 2, z, len, st.t, 3.5)], base: true })
     }
   }
+
+  // ---- mortises (or joint marks) on the legs, measured from the top of the leg
+  if (spec.legs.style !== 'L') {
+    const leg = parts.find(p => /legs/i.test(p.name))!
+    const marks: Feature[] = []
+    const tenT = (t: number) => r16(Math.max(0.25, Math.round((t / 3) * 8) / 8))
+    if (apronInfo && mortise) {
+      const tt = tenT(apronInfo.at), len = apronInfo.ah - 1
+      const fromOutside = r16(apronInfo.sb + (apronInfo.at - tt) / 2)
+      marks.push({ kind: 'mortise', face: 'long side', fromTop: 0.5, length: len, thick: tt, depth: r16(ten.long + 1 / 16), fromOutside, for: 'long apron' })
+      marks.push({ kind: 'mortise', face: 'end', fromTop: 0.5, length: len, thick: tt, depth: r16(ten.end + 1 / 16), fromOutside, for: 'end apron' })
+    }
+    if (shelfInfo && mortise) marks.push({ kind: 'mortise', face: 'long side', fromTop: r16(legH - shelfInfo.zr - 3.5 + 0.5), length: 2.5, thick: 0.25, depth: r16(ten.long + 1 / 16), fromOutside: 0.25, for: 'shelf rail' })
+    if (stretcherInfo && mortise) marks.push({ kind: 'mortise', face: 'end', fromTop: r16(legH - stretcherInfo.z - 3.5 + 0.5), length: 2.5, thick: tenT(stretcherInfo.t), depth: r16(ten.end + 1 / 16), fromOutside: r16((s - tenT(stretcherInfo.t)) / 2), for: 'end stretcher' })
+    leg.features = [...(leg.features ?? []), ...marks]
+  }
+
+  // ---- dimension chains for the drawings
+  const dims: DimChain[] = []
+  const vMarks = (h: number[]) => [...new Set(h.map(r16))].sort((a, b) => a - b)
+  dims.push({ view: 'front', axis: 'h', side: 'above', row: 0, marks: [0, oe, W - oe, W], labels: [undefined, null, undefined] })
+  dims.push({ view: 'front', axis: 'h', side: 'above', row: 1, marks: [0, W], labels: ['OVERALL'] })
+  dims.push({ view: 'front', axis: 'h', side: 'below', row: 0, marks: [oe, W - oe], labels: ['LEGS OUTSIDE TO OUTSIDE'] })
+  dims.push({ view: 'front', axis: 'h', side: 'inside', row: 0, at: legH * 0.5, marks: [oe + s, W - oe - s], labels: ['BETWEEN LEGS'] })
+  dims.push({ view: 'front', axis: 'v', side: 'left', row: 0, marks: [0, H], labels: ['HEIGHT'] })
+  const fv = [0, legH, H]
+  const fl: Record<number, string> = {}
+  if (apronInfo) { fv.push(apronInfo.z); fl[r16(apronInfo.z)] = 'APRON' }
+  if (shelfInfo) { fv.push(shelfInfo.zr, shelfInfo.top); fl[r16(shelfInfo.zr)] = 'SHELF' }
+  if (stretcherInfo && !shelfInfo) fv.push(stretcherInfo.z)
+  const fm = vMarks(fv)
+  dims.push({ view: 'front', axis: 'v', side: 'right', row: 0, marks: fm, labels: fm.slice(0, -1).map(m => fl[m] ?? (m === r16(legH) ? 'TOP' : undefined)) })
+  dims.push({ view: 'side', axis: 'h', side: 'above', row: 0, marks: [0, os, D - os, D], labels: [undefined, null, undefined] })
+  dims.push({ view: 'side', axis: 'h', side: 'above', row: 1, marks: [0, D], labels: ['OVERALL'] })
+  dims.push({ view: 'side', axis: 'h', side: 'below', row: 0, marks: [os, D - os], labels: ['LEGS O/S'] })
+  dims.push({ view: 'side', axis: 'h', side: 'inside', row: 0, at: legH * 0.5, marks: [os + s, D - os - s], labels: [null] })
+  if (stretcherInfo) dims.push({ view: 'side', axis: 'v', side: 'right', row: 0, marks: vMarks([0, stretcherInfo.z, stretcherInfo.z + 3.5]), labels: [undefined, 'STRETCHER'] })
+  dims.push({ view: 'top', axis: 'h', side: 'below', row: 0, marks: [0, W], labels: [null] })
+  dims.push({ view: 'top', axis: 'v', side: 'right', row: 0, marks: [0, D] })
+
+  // ---- joint details for the joinery sheet
+  const details: Detail[] = []
+  const tt = apronInfo ? r16(Math.max(0.25, Math.round((apronInfo.at / 3) * 8) / 8)) : 0.25
+  if (apronInfo && spec.legs.style !== 'L') {
+    details.push({ kind: 'leg-corner', legSize: s, apronT: apronInfo.at, setback: apronInfo.sb, joinery, tenon: mortise ? { length: ten.long, thick: tt } : undefined, label: 'LEG CORNER, PLAN SECTION THROUGH THE APRONS' })
+    details.push({ kind: 'apron-joint', legSize: s, apronH: apronInfo.ah, apronT: apronInfo.at, joinery, tenon: mortise ? { length: ten.long, thick: tt, width: apronInfo.ah - 1 } : undefined, label: 'APRON TO LEG, SEEN FROM INSIDE' })
+    details.push({ kind: 'top-attach', topT, apronH: apronInfo.ah, apronT: apronInfo.at, how: 'figure8', label: 'TOP ATTACHMENT, SECTION' })
+  }
+  if (spec.lowerShelf) details.push({ kind: 'shelf', railH: 3.5, shelfT: 0.75, label: 'SHELF BOARDS ON RAILS, SECTION' })
+
+  // ---- notes and build steps
+  const jName = { pocket: 'pocket screws and glue', screws: 'glue and screws', dowels: 'dowels and glue', mortise: 'mortise and tenon, glued' }[joinery]
+  const notes = [
+    'All dimensions in inches. Check every board\'s real thickness and width before cutting joinery.',
+    `Base joints: ${jName}.`,
+    nTop > 1 ? `Top: ${nTop} boards glued edge to edge. It moves with the seasons, so fasten it with figure-8s and never glue it to the base.` : 'Top: fasten with figure-8s so it can move.',
+    spec.legs.style === 'turned' ? 'Legs are bought pre-turned; buy them long and trim from the top.' : spec.legs.style === 'tapered' ? 'Cut all joinery in the legs before tapering.' : '',
+    'Dry-fit the whole base before glue. Measure diagonals; they should match within 1/16".'
+  ].filter(Boolean)
+  const steps = [
+    `Buy the boards on the shopping list and let them sit in the room a few days.`,
+    nTop > 1 ? `Glue up the top from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(W)} x ${fmtIn(D)}.` : `Cut the top to ${fmtIn(W)} x ${fmtIn(D)}.`,
+    spec.legs.style === 'turned' ? `Trim the bought legs to ${fmtIn(legH)}.` : `Cut the legs to ${fmtIn(legH)}.`,
+    mortise ? 'Lay out and cut the mortises in the legs (see the leg drawing), then the tenons on the aprons and rails. Fit each joint.' : joinery === 'pocket' ? 'Drill two pocket holes in each end of every apron and rail, on the inside face.' : joinery === 'dowels' ? 'Drill the dowel holes with a jig, matching each apron end to its leg.' : 'Pre-drill the screw holes through the legs.',
+    spec.legs.style === 'tapered' ? 'Taper the two inside faces of each leg.' : '',
+    'Glue up the two end assemblies (legs, end aprons, stretchers) first. Let them dry.',
+    'Join the end assemblies with the long aprons and rails. Check that the base is square.',
+    spec.lowerShelf ? 'Fit the shelf boards on the rails with even gaps and screw them down.' : '',
+    'Sand everything to 180 or 220 grit and ease the edges.',
+    'Attach the top upside down on a blanket with figure-8 fasteners.',
+    'Apply the finish. Two to three coats, sanding lightly between.'
+  ].filter(Boolean)
 
   // ---- asserts: the model must add back up to the size
   const asserts = [
@@ -143,7 +264,16 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   if (longShoulder > 60) upgrades.push({ id: 'center-cleat', title: 'Add top cleats', why: 'Keeps a long top flat.', adds: '2 to 3 cleats between the long aprons' })
   upgrades.push({ id: 'breadboard', title: 'Breadboard ends', why: 'Keeps the ends of a solid top flat and gives a finished look.', adds: '2 end caps' })
 
-  return { parts, asserts, checks, upgrades }
+  return { parts, asserts, checks, upgrades, dims, details, notes, steps }
+}
+
+function jointFeatures(j: Joinery, tenon: number, t: number, w: number): Feature[] {
+  switch (j) {
+    case 'mortise': return [{ kind: 'tenon', length: tenon, thick: r16(Math.max(0.25, Math.round((t / 3) * 8) / 8)), width: r16(w - 1) }]
+    case 'pocket': return [{ kind: 'pocket', perEnd: w >= 4.5 ? 3 : 2 }]
+    case 'dowels': return [{ kind: 'dowels', perEnd: 2, dia: 0.375, depth: 1 }]
+    default: return []
+  }
 }
 
 function joinNote(j: Joinery, tenon: number) {
