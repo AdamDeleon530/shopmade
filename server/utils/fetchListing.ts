@@ -2,6 +2,8 @@ import type { Product } from '../../shared/types/product'
 import { storeName } from '../../shared/utils/targetUrl'
 import { looksLikeChallenge, parseListing } from './listing'
 import { resolvesPublic } from './safeFetch'
+import { findDiagrams, isShopify, mergeShopify, shopifyProductUrl } from './pageSections'
+import { parse } from 'node-html-parser'
 
 const UA = (contact: string) => `ShopmadeBot/0.1 (+${contact})`
 
@@ -34,7 +36,21 @@ export async function fetchListing(url: string, contact: string): Promise<Produc
 
   const html = (await res.text()).slice(0, 3_000_000)
   if (looksLikeChallenge(html)) return empty('challenge', res.status)
-  return parseListing(html, res.url || url)
+  const finalUrl = res.url || url
+  const product = parseListing(html, finalUrl)
+
+  // Shopify stores publish clean product data (description, every image with alt text) at /products/<handle>.js
+  const dataUrl = isShopify(html) ? shopifyProductUrl(finalUrl) : undefined
+  if (dataUrl && (await robotsAllows(new URL(dataUrl), contact)) && (await resolvesPublic(new URL(dataUrl).hostname))) {
+    try {
+      const r = await fetch(dataUrl, { signal: AbortSignal.timeout(6_000), headers: { 'user-agent': UA(contact), accept: 'application/json' } })
+      if (r.ok) {
+        const root = parse('<html></html>')
+        mergeShopify(product, await r.json(), c => findDiagrams(root, c, finalUrl))
+      }
+    } catch { /* the page read still stands */ }
+  }
+  return product
 }
 
 /** Minimal robots.txt check for our user agent and "*". Unknown or missing robots.txt allows. */

@@ -23,6 +23,9 @@ export default defineNuxtConfig({
     photoModel: 'claude-sonnet-5-5',
     // Photo checks per user per 24 hours (each check is three model calls)
     photoChecksPerDay: 20,
+    // New diagram reads (cached ones are free): per visitor and for the whole site, per 24 hours
+    diagramReadsPerDay: 15,
+    diagramReadsSiteCap: 500,
     // Postgres (Neon on Vercel). Falls back to DATABASE_URL at runtime (see server/utils/db.ts).
     databaseUrl: '',
     // Contact info sent in the User-Agent when reading store pages.

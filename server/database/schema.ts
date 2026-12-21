@@ -1,6 +1,7 @@
 import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import type { Product, ProductDimensions } from '#shared/types/product'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
+import type { DiagramReading } from '#shared/types/diagram'
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -14,6 +15,17 @@ export const users = pgTable('users', {
   uniqueIndex('users_google_sub_idx').on(t.googleSub),
   index('users_email_idx').on(t.email)
 ])
+
+/** Dimension drawings read by Claude, shared by everyone who pastes a link to that product. */
+export const diagramReads = pgTable('diagram_reads', {
+  /** Image URL without its query string */
+  imageKey: text('image_key').primaryKey(),
+  result: jsonb('result').$type<DiagramReading>().notNull(),
+  model: text('model').notNull(),
+  /** Signed-in user id, or a hashed IP for visitors (for the daily limit) */
+  requester: text('requester').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, t => [index('diagram_reads_requester_idx').on(t.requester, t.createdAt), index('diagram_reads_created_idx').on(t.createdAt)])
 
 /** Every photo check run, kept for the plan and as the daily usage count. */
 export const photoChecks = pgTable('photo_checks', {

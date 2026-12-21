@@ -16,6 +16,9 @@ interface Body {
   sizingObject?: string
   /** What it is, for uploads */
   item?: string
+  /** "diagram" when the size came from the store's drawing; piece = which piece of a set */
+  sizeFrom?: string
+  piece?: string
 }
 
 const MAX_PHOTOS = 4
@@ -47,8 +50,12 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
     sourceUrl = url
     Object.assign(ctx, {
       title: product.title, store: product.store, materials: product.materials,
-      measurements: (product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`)
+      measurements: [
+        ...(product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`),
+        ...drawingLines(await cachedDrawings(product), body.piece)
+      ]
     })
+    if (body.piece) ctx.title = `${product.title}: building the ${String(body.piece).slice(0, 60).toLowerCase()} only`
     dims = product.dims
     if (!product.blocked) {
       const loaded = await Promise.all(product.photos.slice(0, MAX_PHOTOS + 2).map(src => fetchImage(src, config.botContact)))
@@ -65,7 +72,7 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
   }
 
   // Size first: the readers never estimate overall dimensions. Store numbers win; the customer fills gaps.
-  dims = mergeDims(dims, body?.size)
+  dims = body?.sizeFrom === 'diagram' ? sizeFromDrawing(body.size, body.piece) : mergeDims(dims, body?.size)
   const fromUser = dims && [dims.width, dims.depth, dims.height].some(d => d?.source === 'user')
   ctx.sizeLine = sizeLine(dims, fromUser ? 'from the listing and the customer' : 'from the listing')
   if (!ctx.sizeLine && !ctx.sizingObject) {

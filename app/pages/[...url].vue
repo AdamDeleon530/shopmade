@@ -2,6 +2,7 @@
 import type { Product } from '#shared/types/product'
 import type { ReadingStep as Step } from '#shared/types/steps'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
+import type { DiagramReading } from '#shared/types/diagram'
 
 const route = useRoute()
 const host = useRequestURL().hostname
@@ -25,6 +26,41 @@ const userDimsDone = computed(() => !!(askSize.width && askSize.depth && askSize
 watch(() => product.value?.dims, (d) => {
   for (const k of ['width', 'depth', 'height'] as const) if (d?.[k] && !askSize[k]) askSize[k] = d[k]!.value
 }, { immediate: true })
+
+// The store's dimension drawing: numbers that only exist in a picture
+const drawing = ref<{ readings: DiagramReading[], limited?: boolean, unavailable?: boolean }>()
+const drawingStatus = ref<'idle' | 'reading' | 'done' | 'error'>('idle')
+const piece = ref<string>()
+const piecePicked = ref(false)
+const drawingAnswers = ref<Record<string, string>>({})
+const drawingPieces = computed(() => drawing.value?.readings.flatMap(r => r.pieces) ?? [])
+const selectedPiece = computed(() => drawingPieces.value.find(p => p.name === piece.value) ?? drawingPieces.value[0])
+const drawingDims = computed(() => {
+  const o = selectedPiece.value?.overall
+  return o?.width && o.depth && o.height ? { width: o.width, depth: o.depth, height: o.height } : undefined
+})
+// Use the drawing's size when the listing has none, or when the customer picked a piece from a set
+const useDrawingSize = computed(() => !!drawingDims.value && (!hasDims.value || piecePicked.value))
+watch(piece, (v, old) => { if (old !== undefined || drawingPieces.value.length > 1) piecePicked.value = !!v })
+
+async function readDrawing() {
+  if (!import.meta.client || !product.value?.diagrams?.length || product.value.blocked) return
+  drawingStatus.value = 'reading'
+  try {
+    drawing.value = await $fetch('/api/diagram', { method: 'POST', body: { url: target.value }, timeout: 90_000 })
+    drawingStatus.value = 'done'
+  } catch {
+    drawingStatus.value = 'error'
+  }
+}
+onMounted(readDrawing)
+watch(() => product.value?.url, () => { drawing.value = undefined; drawingStatus.value = 'idle'; piece.value = undefined; piecePicked.value = false; readDrawing() })
+
+/** Size to send with a photo check or save */
+function sizeBody() {
+  if (useDrawingSize.value) return { size: drawingDims.value, sizeFrom: 'diagram', piece: selectedPiece.value?.name }
+  return hasDims.value ? {} : { size: { ...askSize } }
+}
 
 // Photo check (signed-in; needs the size first)
 const check = ref<PhotoCheck>()
@@ -53,7 +89,10 @@ const steps = computed<Step[]>(() => {
   }
   return [
     { label: `Found the product${p.photos.length ? ` and ${p.photos.length} photo${p.photos.length > 1 ? 's' : ''}` : ''}`, state: 'done' },
-    hasDims.value
+    ...(p.diagrams?.length ? [drawingStep()] : []),
+    useDrawingSize.value
+      ? { label: 'Size from the store\'s drawing', state: 'done', detail: drawingPieces.value.length > 1 ? `Building the ${selectedPiece.value?.name.toLowerCase()}` : undefined }
+      : hasDims.value
       ? { label: 'Store dimensions found', state: 'done', detail: p.dims?.orderAssumed ? 'Listed without labels, read as width × depth × height. Check it below.' : undefined }
       : userDimsDone.value
         ? { label: 'Size from you', state: 'done' }
@@ -68,6 +107,17 @@ const steps = computed<Step[]>(() => {
     { label: 'Drawing your blueprints', state: 'later', detail: 'Arrives in week 5' }
   ]
 })
+
+function drawingStep(): Step {
+  const d = drawing.value
+  if (drawingStatus.value === 'reading' || drawingStatus.value === 'idle') return { label: 'Reading the store\'s measurement drawing', state: 'now', detail: 'The numbers are in a picture, so we read the picture. About 15 seconds.' }
+  if (drawingStatus.value === 'error') return { label: 'Couldn\'t read the store\'s drawing', state: 'problem', detail: 'Enter the size below instead.' }
+  if (d?.limited) return { label: 'Drawing not read', state: 'problem', detail: 'You\'ve reached today\'s limit for new drawings. Enter the size below, or try again tomorrow.' }
+  if (!d?.readings.length) return { label: 'No measurements found in the drawing', state: 'todo' }
+  const n = drawingPieces.value.reduce((t, p) => t + p.measurements.length, 0)
+  const open = d.readings.flatMap(r => r.questions).filter(q => !drawingAnswers.value[q.id]).length
+  return { label: 'Read the store\'s measurement drawing', state: open ? 'problem' : 'done', detail: open ? `${n} measurements; ${open} unclear, see below` : `${n} measurements across ${drawingPieces.value.length} piece${drawingPieces.value.length > 1 ? 's' : ''}` }
+}
 
 function blockedDetail(p: Product) {
   switch (p.blocked?.reason) {
@@ -95,7 +145,7 @@ const { loggedIn } = useUserSession()
 const toast = useToast()
 const saving = ref(false)
 const savedId = ref<string>()
-const sizeKnown = computed(() => hasDims.value || userDimsDone.value)
+const sizeKnown = computed(() => hasDims.value || userDimsDone.value || useDrawingSize.value)
 const canSave = computed(() => !!product.value && !product.value.blocked && sizeKnown.value)
 
 async function runCheck() {
@@ -103,7 +153,7 @@ async function runCheck() {
   checking.value = true
   checkError.value = ''
   try {
-    check.value = await $fetch<PhotoCheck>('/api/photo-check', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize } }, timeout: 125_000 })
+    check.value = await $fetch<PhotoCheck>('/api/photo-check', { method: 'POST', body: { url: target.value, ...sizeBody() }, timeout: 125_000 })
     answers.value = {}
   } catch (e: any) {
     checkError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
@@ -115,7 +165,7 @@ async function savePlan() {
   if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
   saving.value = true
   try {
-    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize }, checkId: check.value?.id, answers: answers.value } })
+    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, ...sizeBody(), checkId: check.value?.id, answers: { ...answers.value, ...drawingAnswers.value } } })
     savedId.value = res.id
     toast.add({ title: 'Plan saved', description: 'Find it any time under My plans.', actions: [{ label: 'My plans', to: '/plans' }] })
   } catch (e: any) {
@@ -173,7 +223,14 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           </div>
 
           <dl v-if="product && !product.blocked" class="mt-6 grid gap-3 text-[16px]">
-            <div v-if="product.dims" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+            <div v-if="useDrawingSize && drawingDims" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+              <dt class="text-graphite">Size</dt>
+              <dd>
+                <MeasureValue :dims="{ width: { value: drawingDims.width, source: 'listing' }, depth: { value: drawingDims.depth, source: 'listing' }, height: { value: drawingDims.height, source: 'listing' } }" />
+                <span class="text-graphite text-[14px]"> {{ selectedPiece?.name.toLowerCase() }}, from the store's drawing</span>
+              </dd>
+            </div>
+            <div v-else-if="product.dims" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
               <dt class="text-graphite">Size</dt>
               <dd><MeasureValue :dims="product.dims" /> <span class="text-graphite text-[14px]">from the listing</span></dd>
             </div>
@@ -195,6 +252,8 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
             </div>
           </dl>
 
+          <DiagramPanel v-if="drawing?.readings.length" v-model:piece="piece" v-model:answers="drawingAnswers" :readings="drawing.readings" />
+
           <details v-if="product?.specs?.length" class="group mt-6 rounded-[14px] border-[1.5px] border-rule">
             <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-medium">
               All {{ product.specs.length }} specifications from {{ product.store }}
@@ -209,7 +268,7 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           </details>
 
           <!-- Size question when the listing has none -->
-          <form v-if="product && !product.blocked && !hasDims" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
+          <form v-if="product && !product.blocked && !hasDims && !useDrawingSize && !(product.diagrams?.length && (drawingStatus === 'idle' || drawingStatus === 'reading'))" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
             <h2 class="stamp text-[22px]">How big is it, roughly?</h2>
             <p class="mt-1 text-[15px] text-graphite">
               <template v-if="missingDims.length < 3">The store lists part of the size; add the {{ missingDims.join(' and ') }}.</template>

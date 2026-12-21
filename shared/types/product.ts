@@ -51,7 +51,11 @@ export interface Product {
   /** Measurements of the piece itself (not the box), in inches */
   measurements?: Measurement[]
   /** Which parts of the page the data came from, in order of trust */
-  sources: Array<'json-ld' | 'open-graph' | 'specs' | 'page-text'>
+  sources: Array<'json-ld' | 'open-graph' | 'specs' | 'page-text' | 'store-data' | 'diagram'>
+  /** Dimension drawings found on the page (file name, alt text, or under a Dimensions heading) */
+  diagrams?: string[]
+  /** What those drawings say (attached when a plan is saved) */
+  drawings?: import('./diagram').DiagramReading[]
   /** Set when the store refused the server read; the app then offers screenshots or the extension */
   blocked?: { reason: 'robots' | 'http' | 'challenge' | 'network'; status?: number }
 }

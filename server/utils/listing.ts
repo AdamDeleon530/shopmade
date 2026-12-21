@@ -3,6 +3,7 @@ import type { Product, ProductDimensions } from '../../shared/types/product'
 import { parseDimensions, toInches } from '../../shared/utils/parseDimensions'
 import { storeName } from '../../shared/utils/targetUrl'
 import { extractSpecRows, measurementsFrom, pieceLinesOnly } from './specs'
+import { findDiagrams, materialsFromSections, measurementPhrases, mergeMeasurements, metaDescriptions, sectionsFromText } from './pageSections'
 
 /**
  * Read a product page in order of trust:
@@ -68,6 +69,18 @@ export function parseListing(html: string, url: string): Product {
     const d = parseDimensions(pieceLinesOnly(nearDimensionWords(body)))
     if (d) { product.dims = d; product.sources.push('page-text') }
   }
+  // Headed sections ("Dimensions & materials"), sizes written into sentences, and the hidden search description
+  const bodyText = root.querySelector('body')?.structuredText ?? ''
+  const sections = sectionsFromText(bodyText)
+  const listed = materialsFromSections(sections)
+  if (listed.length) product.materials = [...new Set([...product.materials, ...listed])].slice(0, 15)
+  const sectionText = sections.map(s => s.lines.join('\n')).join('\n')
+  product.measurements = mergeMeasurements(product.measurements, measurementPhrases(`${metaDescriptions(root)}\n${sectionText}`))
+
+  // Dimension drawings: the numbers some stores only put in a picture
+  const diagrams = findDiagrams(root, product.photos.map(src => ({ src })), url)
+  if (diagrams.length) product.diagrams = diagrams
+
   if (!product.materials.length) {
     const m = (root.querySelector('body')?.structuredText ?? '').match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,80})/i)
     if (m) product.materials.push(m[1]!.trim())
