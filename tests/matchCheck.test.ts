@@ -50,3 +50,14 @@ describe('design names', () => {
     expect(r.spec.apron).not.toBeNull() // legs always get an apron to join
   })
 })
+
+describe('store numbers win', () => {
+  it('uses the drawing\'s leaf width for end boards', async () => {
+    const { applyStoreNumbers } = await import('../server/utils/specWriter')
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'T', table: { topEnds: 6, topSplit: { pieces: 2, gap: 0.5, dir: 'along' } } }, { width: 68.5, depth: 32.3, height: 29.6 })
+    const out = applyStoreNumbers(r, ['Dining table, Length: 68.5 in (store drawing)', 'Dining table, Leaf width: 11.8 in (store drawing)', 'Dining table, Length with leaves: 92 in (store drawing)'])
+    if (!('spec' in out) || out.spec.kind !== 'table') throw new Error('expected a table')
+    expect(out.spec.top.ends).toBe(11.8125)
+    expect(buildPlan(out.spec, 'mid').asserts.every(a => a.ok)).toBe(true)
+  })
+})

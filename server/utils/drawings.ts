@@ -28,5 +28,6 @@ export function sizeFromDrawing(size: unknown, piece: unknown): ProductDimension
 export function drawingLines(readings: DiagramReading[], piece?: string): string[] {
   const pieces = readings.flatMap(r => r.pieces)
   const chosen = pieces.filter(p => !piece || p.name === piece)
-  return (chosen.length ? chosen : pieces).flatMap(p => p.measurements.filter(m => m.certain).map(m => `${pieces.length > 1 ? `${p.name}, ` : ''}${m.label}: ${m.inches} in (store drawing)`)).slice(0, 25)
+  // Every number the drawing gives, so the design can be built to it; unsure readings are marked
+  return (chosen.length ? chosen : pieces).flatMap(p => p.measurements.map(m => `${pieces.length > 1 ? `${p.name}, ` : ''}${m.label}: ${m.inches} in (store drawing${m.certain ? '' : ', read less clearly'})`)).slice(0, 40)
 }

@@ -18,6 +18,8 @@ export interface DesignInput {
   measurements: string[]
   /** The photos, so proportions and leg shapes come from what the piece looks like */
   images?: LoadedImage[]
+  /** The store's dimension drawings: their numbers are exact */
+  drawings?: LoadedImage[]
   /** A reviewer's corrections from comparing an earlier drawing with the photos */
   corrections?: string[]
 }
@@ -29,6 +31,11 @@ same piece as the photo. A plan that looks like a generic table is a failure, ev
 closely and set every option from what you see; never fall back to a default when the photo shows something different.
 
 You pick a template and its options; the engine computes every cut, so you never list parts or cut lengths.
+
+Sizes: the store's dimension drawing and the measurement lines marked "store drawing" are exact. Set every option they cover
+to those numbers, in inches, never a rounder or "typical" value: overall size, leg size, top thickness, overhangs (from the
+leg positions), the width of end boards or leaves (if the drawing gives the length with and without them, each end board is
+half the difference), gaps, apron and shelf heights. Estimate from the photos only what no number covers.
 
 Templates:
 - table: a top on four legs: dining, coffee, console, side and end tables, desks and benches.
@@ -122,8 +129,10 @@ export async function writeDesign(client: Anthropic, model: string, input: Desig
     qa && `Answers:\n${qa}`,
     input.corrections?.length && `A reviewer compared a drawing of your last design with the photos. Fix these:\n${input.corrections.map(c => `- ${c}`).join('\n')}`
   ].filter(Boolean).join('\n\n')
+  const img = (i: LoadedImage) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType, data: i.data } })
   const content: Anthropic.ContentBlockParam[] = [
-    ...(input.images ?? []).slice(0, 4).map(img => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType, data: img.data } })),
+    ...(input.images ?? []).slice(0, 4).map(img),
+    ...(input.drawings?.length ? [{ type: 'text' as const, text: 'The store\'s dimension drawing: every number on it is exact.' }, ...input.drawings.slice(0, 2).map(img)] : []),
     { type: 'text', text }
   ]
   const out = await askTool(client, { model, max_tokens: 2500, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
@@ -204,4 +213,19 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
     dividers, back: c.back === false ? 'none' : 'plywood', bays
   }
   return { spec: { ...spec, joinery, name }, sizeEstimated: !known }
+}
+
+/**
+ * Store numbers win. After the design step, any size the store's drawing states outright replaces the
+ * design's guess: today, the width of leaves or end boards on a table that has them.
+ */
+export function applyStoreNumbers(result: DesignResult, measurements: string[]): DesignResult {
+  if (!('spec' in result) || result.spec.kind !== 'table' || !result.spec.top.ends) return result
+  const leaf = measurements
+    .map(m => /^(?:[^,]*,\s*)?([^:]+):\s*([\d.]+)\s*in/.exec(m))
+    .filter((m): m is RegExpExecArray => !!m)
+    .find(([, label]) => /\b(leaf|leaves|end board|breadboard)\b/i.test(label!) && !/\b(length|with|extended|open|closed|overall)\b/i.test(label!))
+  const v = leaf ? Number(leaf[2]) : NaN
+  if (!Number.isFinite(v) || v < 2 || v > result.spec.size.width / 4) return result
+  return { ...result, spec: { ...result.spec, top: { ...result.spec.top, ends: Math.round(v * 16) / 16 } } }
 }

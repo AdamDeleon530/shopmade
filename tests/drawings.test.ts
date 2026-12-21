@@ -22,8 +22,8 @@ describe('drawings', () => {
     expect(d?.raw).toBe('Store drawing: Dining chair')
     expect(sizeFromDrawing({ width: 19.4 }, 'x')).toBeUndefined()
   })
-  it('gives the readers only the chosen piece, and only certain numbers', () => {
+  it('gives the design every number for the chosen piece, marking unclear readings', () => {
     expect(drawingLines([reading], 'Dining chair')).toEqual(['Dining chair, Seat height: 19 in (store drawing)'])
-    expect(drawingLines([reading], 'Dining table')).toEqual(['Dining table, Height: 29.6 in (store drawing)'])
+    expect(drawingLines([reading], 'Dining table')).toEqual(['Dining table, Height: 29.6 in (store drawing)', 'Dining table, Unclear: 30.7 in (store drawing, read less clearly)'])
   })
 })

@@ -4,7 +4,7 @@ import { count, eq } from 'drizzle-orm'
 import type { PhotoCheck } from '#shared/types/photoCheck'
 import type { Size } from '#shared/types/plan'
 import type { DesignResult } from '../../shared/types/plan'
-import { writeDesign } from '../utils/specWriter'
+import { applyStoreNumbers, writeDesign } from '../utils/specWriter'
 import { matchCheck } from '../utils/matchCheck'
 import { buildPlan } from '../../shared/utils/engine/plan'
 import { fetchImage, imageFromDataUrl, type LoadedImage } from '../utils/safeFetch'
@@ -39,7 +39,7 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   const s = body.size
   const size: Size | undefined = s && okIn(s.width) && okIn(s.depth) && okIn(s.height) ? { width: s.width, depth: s.depth, height: s.height } : undefined
   const piece = typeof body.piece === 'string' ? body.piece.slice(0, 60) : undefined
-  const key = createHash('sha256').update(JSON.stringify({ v: 3, check: row.id, answers, size, piece })).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify({ v: 4, check: row.id, answers, size, piece })).digest('hex')
 
   const [hit] = await db.select().from(schema.designs).where(eq(schema.designs.key, key)).limit(1)
   if (hit) return { ...(hit.spec as DesignResult), cached: true }
@@ -56,12 +56,17 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   let measurements: string[] = []
   let knownSize = size
   let photos: LoadedImage[] = []
+  let drawings: LoadedImage[] = []
   if (row.images?.length) photos = row.images.map(imageFromDataUrl).filter((x): x is LoadedImage => !!x).slice(0, 4)
   if (row.sourceUrl) {
     const product = await cachedListing(event, row.sourceUrl)
     if (!photos.length) {
       const loaded = await Promise.all(product.photos.slice(0, 6).map(src => fetchImage(src, String(config.botContact))))
       photos = loaded.filter((x): x is LoadedImage => !!x).slice(0, 4)
+    }
+    if (product.diagrams?.length) {
+      const loaded = await Promise.all(product.diagrams.slice(0, 2).map(src => fetchImage(src, String(config.botContact))))
+      drawings = loaded.filter((x): x is LoadedImage => !!x)
     }
     title = product.title || title
     measurements = (product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`)
@@ -75,19 +80,19 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   try {
     const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 })
     const model = String(config.photoModel)
-    const input = { title, check, answers, size: knownSize, piece, measurements, images: photos }
-    result = await writeDesign(client, model, input)
+    const input = { title, check, answers, size: knownSize, piece, measurements, images: photos, drawings }
+    result = applyStoreNumbers(await writeDesign(client, model, input), measurements)
     // Draw it, compare the drawing with the photos, and correct it: up to two rounds
     if ('spec' in result && photos.length) {
       try {
         const fixed: string[] = []
-        let check = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'))
+        let check = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'), drawings, measurements)
         for (let round = 0; round < 2 && check.fixes.length && check.score < 90; round++) {
-          const again = await writeDesign(client, model, { ...input, corrections: [...fixed, ...check.fixes] })
+          const again = applyStoreNumbers(await writeDesign(client, model, { ...input, corrections: [...fixed, ...check.fixes] }), measurements)
           if (!('spec' in again)) break
           result = again
           fixed.push(...check.fixes)
-          if (round === 0) check = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'))
+          if (round === 0) check = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'), drawings, measurements)
           else check = { ...check, fixes: [] }
         }
         if ('spec' in result) result = { ...result, match: { score: check.score, matches: check.matches, fixed: [...new Set(fixed)].slice(0, 10), cannot: check.cannot } }
