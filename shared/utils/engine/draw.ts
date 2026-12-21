@@ -52,6 +52,12 @@ export function turnedHalf(shape: LegShape, z: number, L: number): number {
  * left edge in that view) against height z. `insideRight` says which edge tapers.
  */
 export function legSilhouette(shape: Feature, s: number, L: number, insideRight: boolean): Array<[number, number]> {
+  if (shape.kind === 'tapered' && shape.splay) {
+    // Leans out toward its corner; tapered evenly on both visible faces
+    const off = L * Math.tan(shape.splay * Math.PI / 180), fw = s * shape.foot
+    const c = s / 2 + (insideRight ? -off : off)
+    return [[c - fw / 2, 0], [c + fw / 2, 0], [s, L], [0, L]]
+  }
   if (shape.kind === 'tapered') {
     const zs = shape.start * L, foot = s * shape.foot
     return insideRight
@@ -80,7 +86,8 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   const all = placedBoxes(plan)
   const key = (p: Placed) => view === 'front' ? -p.b.y : view === 'side' ? p.b.x + p.b.dx : p.b.z + p.b.dz
   const W = plan.spec.size.width, D = plan.spec.size.depth
-  const top = plan.parts.find(p => p.name === 'Top')
+  const top = plan.parts.find(p => /^Top( pieces| planks)?$/.test(p.name))
+  const bevel = top?.features?.find(f => f.kind === 'bevel') as Extract<Feature, { kind: 'bevel' }> | undefined
   const seamF = top?.features?.find(f => f.kind === 'seams') as Extract<Feature, { kind: 'seams' }> | undefined
   return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape }) => {
     const isTop = letter === top?.letter
@@ -90,6 +97,13 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
     }
     const u0 = view === 'front' ? b.x : b.y, du = view === 'front' ? b.dx : b.dy
     const r: Rect2 = { x: u0, y: -(b.z + b.dz), w: du, h: b.dz, letter, name, isTop }
+    if (isTop && bevel) {
+      // Underside bevel, only on ends that are outside edges of the table (not at a split gap)
+      const span = view === 'front' ? W : D
+      const lb = u0 < 0.01 ? bevel.width : 0, rb = u0 + du > span - 0.01 ? bevel.width : 0
+      const zt = b.z + b.dz, zb = b.z, ze = zt - bevel.edge
+      r.poly = [[u0, -zt], [u0 + du, -zt], [u0 + du, -(rb ? ze : zb)], [u0 + du - rb, -zb], [u0 + lb, -zb], [u0, -(lb ? ze : zb)]]
+    }
     if (shape) {
       const insideRight = view === 'front' ? b.x + b.dx / 2 < W / 2 : b.y + b.dy / 2 < D / 2
       r.poly = legSilhouette(shape, du, b.dz, insideRight).map(([u, z]) => [u0 + u, -(b.z + z)])
@@ -98,11 +112,12 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   })
 }
 
-export function boundsOf(rects: Array<{ x: number, y: number, w: number, h: number }>): Bounds {
+export function boundsOf(rects: Array<{ x: number, y: number, w: number, h: number, poly?: Array<[number, number]> }>): Bounds {
   const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }
   for (const r of rects) {
     b.minX = Math.min(b.minX, r.x); b.minY = Math.min(b.minY, r.y)
     b.maxX = Math.max(b.maxX, r.x + r.w); b.maxY = Math.max(b.maxY, r.y + r.h)
+    for (const [u, v] of r.poly ?? []) { b.minX = Math.min(b.minX, u); b.maxX = Math.max(b.maxX, u); b.minY = Math.min(b.minY, v); b.maxY = Math.max(b.maxY, v) }
   }
   return b
 }
@@ -143,6 +158,17 @@ function facesOf(b: Box, shape?: Feature, center?: { x: number, y: number }): Is
       ...(zf > 0 ? facesOf({ ...b, dz: zf }) : []),
       { side: 'round', pts },
       ...facesOf({ ...b, z: b.z + zt, dz: L - zt })
+    ]
+  }
+  if (shape?.kind === 'tapered' && shape.splay && center) {
+    const L = b.dz, off = L * Math.tan(shape.splay * Math.PI / 180), fw = b.dx * shape.foot
+    const ox = (b.x + b.dx / 2 < center.x ? -1 : 1) * off, oy = (b.y + b.dy / 2 < center.y ? -1 : 1) * off
+    const cx = b.x + b.dx / 2 + ox, cy = b.y + b.dy / 2 + oy
+    const bx0 = cx - fw / 2, bx1 = cx + fw / 2, by0 = cy - fw / 2, by1 = cy + fw / 2
+    const X = b.x + b.dx, Y = b.y + b.dy, z0 = b.z, z1 = b.z + L
+    return [
+      { side: 'front', pts: [iso(bx0, by0, z0), iso(bx1, by0, z0), iso(X, b.y, z1), iso(b.x, b.y, z1)] },
+      { side: 'right', pts: [iso(bx1, by0, z0), iso(bx1, by1, z0), iso(X, Y, z1), iso(X, b.y, z1)] }
     ]
   }
   if (shape?.kind === 'tapered' && center) {
@@ -238,7 +264,7 @@ export function explodeOffsets(plan: Plan): Map<string, [number, number, number]
   const pull = Math.min(W, D) * 0.28
   for (const p of plan.parts) {
     const n = p.name.toLowerCase()
-    if (p.name === 'Top') out.set(p.letter, [0, 0, H * 0.45])
+    if (/^Top( pieces| planks)?$/.test(p.name)) out.set(p.letter, [0, 0, H * 0.45])
     else if (/long apron|shelf rail|long rail/.test(n)) out.set(p.letter, [0, pull, 0])
     else if (/end apron|end stretcher/.test(n)) out.set(p.letter, [pull, 0, 0])
     else if (/shelf board/.test(n)) out.set(p.letter, [0, 0, H * 0.18])
@@ -250,7 +276,7 @@ export function explodeOffsets(plan: Plan): Map<string, [number, number, number]
 }
 
 export function isoBounds(boxes: IsoBox[]): Bounds {
-  const pts = boxes.flatMap(b => b.hull)
+  const pts = boxes.flatMap(b => [...b.hull, ...b.faces.flatMap(f => f.pts)])
   return { minX: Math.min(...pts.map(p => p[0])), minY: Math.min(...pts.map(p => p[1])), maxX: Math.max(...pts.map(p => p[0])), maxY: Math.max(...pts.map(p => p[1])) }
 }
 

@@ -26,6 +26,8 @@ export interface LegShape {
   /** Tapered legs: where the taper starts (fraction of height) and the size at the floor */
   taperStart?: number
   foot?: number
+  /** Splayed legs: how far each leg leans out from plumb, in degrees, toward its corner */
+  splay?: number
 }
 
 export interface TableSpec {
@@ -33,7 +35,16 @@ export interface TableSpec {
   /** dining, coffee, console, side, desk or bench: sets sensible defaults */
   use: 'dining' | 'coffee' | 'console' | 'side' | 'desk' | 'bench'
   size: Size
-  top: { boards: 'wide' | 'narrow', overhangEnd: number, overhangSide: number, thick?: number }
+  top: {
+    boards: 'wide' | 'narrow', overhangEnd: number, overhangSide: number, thick?: number
+    /** Underside bevel around the edge, as in many modern tables */
+    edge?: 'square' | 'bevel'
+    /**
+     * A top in separate pieces with a gap between them. across: the gap runs across the width
+     * (pieces end to end, like a split or two-piece top); along: gaps run the length (planks).
+     */
+    split?: { pieces: number, gap: number, dir: 'across' | 'along' }
+  }
   /** size: square size of the leg in inches, read from the photo's proportions */
   legs: { style: 'square' | 'L' | 'tapered' | 'turned', inset: number, size?: number, shape?: LegShape }
   apron: { height: number, setback: number } | null
@@ -70,7 +81,8 @@ export type DesignSpec = (TableSpec | CaseSpec) & {
  */
 export type Feature =
   | { kind: 'turned', shape: LegShape }
-  | { kind: 'tapered', start: number, foot: number }
+  | { kind: 'tapered', start: number, foot: number, splay?: number }
+  | { kind: 'bevel', width: number, edge: number }
   | { kind: 'tenon', length: number, thick: number, width: number }
   | { kind: 'mortise', face: string, fromTop: number, length: number, thick: number, depth: number, fromOutside: number, for: string }
   | { kind: 'pocket', perEnd: number }

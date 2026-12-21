@@ -5,7 +5,7 @@ export interface PartCellPlace { part: Part, x: number, y: number, w: number, h:
 /** Cell size for one part drawn on its own (phones) */
 export function cellSize(p: Part): { w: number, h: number } {
   if (/legs?\b/i.test(p.name) && p.l > p.w * 3 && p.l > 12) return { w: 525, h: 466 }
-  if (p.l / Math.max(p.w, 1) > 5 && p.make !== 'cut-from-sheet') return { w: 525, h: 233 }
+  if ((p.l / Math.max(p.w, 1) > 5 && p.make !== 'cut-from-sheet') || /^Top/.test(p.name)) return { w: 525, h: 233 }
   return { w: 262.5, h: 233 }
 }
 
@@ -18,7 +18,7 @@ const COLS = 4, ROWS = 3, CW = 262.5, CH = 233
 export function partPages(parts: Part[]): PartCellPlace[][] {
   const span = (p: Part): [number, number] => {
     if (/legs?\b/i.test(p.name) && p.l > p.w * 3 && p.l > 12) return [2, 2]
-    if (p.l / Math.max(p.w, 1) > 5 && p.make !== 'cut-from-sheet') return [2, 1]
+    if ((p.l / Math.max(p.w, 1) > 5 && p.make !== 'cut-from-sheet') || /^Top/.test(p.name)) return [2, 1]
     return [1, 1]
   }
   const pages: PartCellPlace[][] = []

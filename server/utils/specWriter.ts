@@ -23,33 +23,44 @@ export interface DesignInput {
 }
 
 
-const RULES = `You turn a description of a piece of furniture into a design for Shopmade's plan engine.
-The customer builds it from home-center lumber and plywood. Pick the template and options that best match the photo-faithful
-parts list. The engine computes every cut from your choices, so you never list parts or cut lengths.
+const RULES = `You design furniture for Shopmade's plan engine so a customer can build the piece in the photo from home-center
+lumber and plywood. The design is the most important thing Shopmade makes: a customer must look at our drawing and see the
+same piece as the photo. A plan that looks like a generic table is a failure, even if every cut is right. Study the photos
+closely and set every option from what you see; never fall back to a default when the photo shows something different.
+
+You pick a template and its options; the engine computes every cut, so you never list parts or cut lengths.
 
 Templates:
-- table: anything that is a top on four legs: dining, coffee, console, side and end tables, desks and benches.
-- case: anything that is a box: nightstands, sideboards, cabinets, bookcases, dressers, media consoles.
+- table: a top on four legs: dining, coffee, console, side and end tables, desks and benches.
+- case: a box: nightstands, sideboards, cabinets, bookcases, dressers, media consoles.
 - unsupported: chairs, beds, round tables, carts, outdoor kitchens and anything else; say why in one sentence.
 
+Name: plain words for what it is, like "Oak dining table with splayed legs". Never mention extension leaves, leaves,
+sets, chairs or brand names: we build one fixed piece.
+
 Rules:
-- Follow the parts list and the answers. Never add parts the photos don't show (stretchers, backs, shelves) unless the answers say so.
+- Follow the parts list and the answers. Never add parts the photos don't show (stretchers, shelves, backs) unless the answers say so.
+- Tables always get an apron; the legs need it to stand. When the photo shows none, it is hidden under the top: use apronHeight 2.5
+  and a larger legInset only if the legs sit well in from the edge.
 - Overhangs, apron height, shelf height and base height come from the photo's proportions and any measurements given.
 - Joinery: "pocket" unless the parts list clearly shows something else.
-- If no size is given, estimate a typical size for this kind of piece from standard furniture sizes and any measurements or
-  objects mentioned; never leave it out.
+- If no size is given, estimate a typical size from standard furniture sizes and any measurements or objects mentioned.
 
-Match the photos. Look at them, not only the parts list:
-- legSize: the leg's square size in inches, from its width compared with the table's height and width in the photo.
-  Chunky legs are 3.5 to 5.5; ordinary dining legs 2.5 to 3.5; slim legs 1.5 to 2.
+Read the photos for these, every time:
+- legSize: the leg's square size in inches, from its width compared with the table's height and length.
+  Chunky legs 3.5 to 5.5; ordinary dining legs 2.5 to 3.5; slim legs 1.5 to 2.
+- legSplay: if the legs lean outward (angled, splayed), how many degrees from plumb, usually 4 to 10. 0 when they stand straight.
 - topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
+- topEdge: "bevel" when the underside of the top's edge is cut at an angle so the edge looks thin; else "square".
+- topSplit: when the top is in separate pieces with a visible gap between them, give the number of pieces, the gap in inches,
+  and dir: "across" when the gap runs across the width (pieces end to end), "along" when gaps run the full length (planks).
 - Overhangs: measure them against the leg size in the photo.
-- Turned legs: describe the profile. legTopBlock and legFootBlock are the square parts at the top and foot, as fractions
-  of the leg height. legProfile lists the round section from just above the foot block to just below the top block,
-  bottom to top: at is 0..1 along that section, size is the diameter as a fraction of the leg's square size (0.3..1).
-  Use 6 to 12 points and capture beads, coves and the vase or baluster shape you see.
-- Tapered legs: taperStart is where the taper begins as a fraction of leg height from the floor; taperFoot is the size at
-  the floor as a fraction of the leg size.`
+- Turned legs: legTopBlock and legFootBlock are the square parts at the top and foot, as fractions of the leg height.
+  legProfile lists the round section from just above the foot block to just below the top block, bottom to top: at is 0..1
+  along that section, size is the diameter as a fraction of the leg's square size (0.3..1). Use 6 to 12 points and capture
+  beads, coves and the vase or baluster shape you see.
+- Tapered legs: taperStart is where the taper begins as a fraction of leg height from the floor; taperFoot is the size at the
+  floor as a fraction of the leg size.`
 
 const num = { type: 'number' } as const
 const tool: Anthropic.Tool = {
@@ -70,7 +81,9 @@ const tool: Anthropic.Tool = {
           topBoards: { type: 'string', enum: ['wide', 'narrow'] },
           overhangEnd: num, overhangSide: num,
           legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned'] },
-          legInset: num, legSize: num, topThickness: num,
+          legInset: num, legSize: num, topThickness: num, legSplay: num,
+          topEdge: { type: 'string', enum: ['square', 'bevel'] },
+          topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
           legTopBlock: num, legFootBlock: num,
           legProfile: { type: 'array', items: { type: 'object', properties: { at: num, size: num }, required: ['at', 'size'] } },
           taperStart: num, taperFoot: num,
@@ -137,7 +150,9 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
   const s = input?.size ?? {}
   const size: Size = known ?? { width: clamp(s.width, 8, 144, 36), depth: clamp(s.depth, 6, 48, 18), height: clamp(s.height, 6, 96, 30) }
   const joinery = pick<Joinery>(input?.joinery, ['pocket', 'screws', 'dowels', 'mortise'], 'pocket')
-  const name = typeof input?.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 80) : 'Your build'
+  // We build one fixed piece: never promise leaves or a set
+  const rawName = typeof input?.name === 'string' ? input.name.replace(/\b(extension|extendable|expandable|extending|leaf|leaves|set)\b\s*/gi, '').replace(/\s+/g, ' ').trim() : ''
+  const name = rawName ? (rawName[0]!.toUpperCase() + rawName.slice(1)).slice(0, 70) : 'Your build'
 
   if (kind === 'table') {
     const use = pick(input?.use, TABLE_USES, size.height < 22 ? 'coffee' : 'dining')
@@ -147,17 +162,20 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
     const spec: TableSpec = {
       kind: 'table', use, size,
       top: { boards: pick(t.topBoards, ['wide', 'narrow'], 'wide'), overhangEnd: clamp(t.overhangEnd, 0, Math.min(14, size.width / 4), 1.5), overhangSide: clamp(t.overhangSide, 0, Math.min(8, maxOh), 1),
-        ...(t.topThickness != null ? { thick: snapThick(clamp(t.topThickness, 0.75, 3, 1.5)) } : {}) },
+        ...(t.topThickness != null ? { thick: snapThick(clamp(t.topThickness, 0.75, 3, 1.5)) } : {}),
+        ...(t.topEdge === 'bevel' ? { edge: 'bevel' as const } : {}),
+        ...(t.topSplit && Number(t.topSplit.pieces) > 1 ? { split: { pieces: Math.round(clamp(t.topSplit.pieces, 2, 8, 2)), gap: Math.round(clamp(t.topSplit.gap, 0.125, 2, 0.5) * 16) / 16, dir: pick(t.topSplit.dir, ['across', 'along'], 'across') } } : {}) },
       legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned'], 'square'), inset: clamp(t.legInset, 0, 3, 0),
         ...(t.legSize != null ? { size: snapLeg(clamp(t.legSize, 1.5, Math.min(6, size.depth / 4), 2.5)) } : {}) },
-      apron: t.apron === false ? null : { height: [2.5, 3.5, 5.5].includes(Number(t.apronHeight)) ? Number(t.apronHeight) : d.apron, setback: 0.5 },
+      // Tables always get an apron: without one the legs have nothing to join
+      apron: { height: [2.5, 3.5, 5.5].includes(Number(t.apronHeight)) ? Number(t.apronHeight) : t.apron === false ? 2.5 : d.apron, setback: 0.5 },
       lowerShelf: (t.lowerShelf ?? d.shelf) ? { height: clamp(t.lowerShelfHeight, 5, Math.max(6, size.height * 0.45), Math.min(10, size.height * 0.3)), gap: 0.5 } : null,
       stretchers: pick(t.stretchers, ['none', 'ends', 'H'], 'none')
     }
     if (spec.lowerShelf && spec.stretchers !== 'none') spec.stretchers = 'none' // the shelf rails do the stretchers' job
     const legH = size.height - (spec.top.thick ?? 1.5)
     const shape = cleanShape(spec.legs.style, {
-      topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot,
+      topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot, splay: t.legSplay,
       profile: Array.isArray(t.legProfile) ? t.legProfile.slice(0, 16) : undefined
     } as any, spec.apron ? (spec.apron.height + 0.5) / legH : 0.12)
     if (shape) spec.legs.shape = shape

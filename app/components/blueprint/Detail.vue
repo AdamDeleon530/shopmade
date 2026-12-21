@@ -20,6 +20,18 @@ const size = computed(() => {
 })
 const k = computed(() => Math.min((props.w - 230) / size.value.w, (props.h - 150) / size.value.h))
 const P = (u: number) => u * k.value
+const note = computed(() => {
+  const d = props.d
+  switch (d.kind) {
+    case 'leg-corner': return d.tenon ? `Tenons ${fmtIn(d.tenon.thick)} thick, centered on the apron. Cut mortises 1/16" deeper than the tenon.` : `Aprons sit ${fmtIn(d.setback)} back from the leg face, joined with ${jText(d.joinery)}.`
+    case 'apron-joint': return d.tenon ? `Tenon ${fmtIn(d.tenon.thick)} x ${fmtIn(d.tenon.width)} x ${fmtIn(d.tenon.length)}; 1/2" shoulders top and bottom. Top of apron flush with top of leg.` : `Top of apron flush with top of leg; ${jText(d.joinery)} and glue.`
+    case 'top-attach': return d.how === 'figure8' ? 'Figure-8 fastener in a shallow recess on top of the apron; screw up into the top with screws 1/8" shorter than it is thick. Never glue the top.' : 'Screw up through the case top with slotted holes so the top can move.'
+    case 'shelf': return 'Shelf boards sit on the rails; one 1-1/4" screw down into the rail at each end of every board.'
+    case 'case-corner': return `Top and bottom sit between the sides; ${jText(d.joinery)} and glue. Edge-band the front edges.`
+    case 'drawer': return `Side-mount slides need 1/2" each side. Boxes are ${fmtIn(d.slide)} deep for ${fmtIn(d.slide)} slides.`
+  }
+})
+const noteLines = computed(() => wrapText(note.value, props.w - 40, 11, 3))
 const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowels: 'dowels', mortise: 'mortise and tenon' } as Record<string, string>)[j] ?? j
 </script>
 
@@ -28,7 +40,7 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
     <rect :x="x + 4" :y="y + 4" :width="w - 8" :height="h - 8" class="bp-thin" opacity="0.35" rx="4" />
     <circle :cx="x + 24" :cy="y + 26" r="13" class="bp-balloon" />
     <text :x="x + 24" :y="y + 31" text-anchor="middle" class="bp-letter" style="font-size: 13px">{{ tag }}</text>
-    <text :x="x + 46" :y="y + 31" class="bp-label">DETAIL {{ tag }}: {{ d.label }}</text>
+    <text :x="x + 46" :y="y + 31" class="bp-label" v-bind="fitText(`DETAIL ${tag}: ${d.label}`, w - 60, 13)">DETAIL {{ tag }}: {{ d.label }}</text>
 
     <g :transform="`translate(${ox} ${oy})`">
       <!-- Leg corner, plan section -->
@@ -51,7 +63,6 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         <BlueprintChain dir="h" :at="-22" :edge="0" :marks="[0, P(d.legSize)]" :real="[0, d.legSize]" />
         <BlueprintChain dir="v" :at="-22" :edge="0" :marks="[0, P(d.setback), P(d.setback + d.apronT)]" :real="[0, d.setback, d.setback + d.apronT]" />
         <BlueprintChain v-if="d.tenon" dir="h" :at="P(d.setback + d.apronT) + 26" :marks="[P(d.legSize - d.tenon.length), P(d.legSize)]" :real="[0, d.tenon.length]" :labels="['TENON']" />
-        <text :x="0" :y="P(d.legSize * 3.2) + 20" class="bp-note">{{ d.tenon ? `Tenons ${fmtIn(d.tenon.thick)} thick, centered on the apron. Mortises 1/16" deeper than the tenon.` : `Aprons ${fmtIn(d.setback)} back from the leg face, joined with ${jText(d.joinery)}.` }}</text>
       </template>
 
       <!-- Apron to leg, from inside -->
@@ -74,7 +85,6 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         </template>
         <text :x="P(d.legSize / 2)" :y="P(d.apronH * 1.5)" text-anchor="middle" class="bp-note">LEG</text>
         <text :x="P(d.legSize * 2.1)" :y="P(d.apronH / 2) + 4" text-anchor="middle" class="bp-note">APRON</text>
-        <text x="0" :y="P(d.apronH * 1.9) + 30" class="bp-note">{{ d.tenon ? `Tenon ${fmtIn(d.tenon.thick)} x ${fmtIn(d.tenon.width)} x ${fmtIn(d.tenon.length)}; 1/2" shoulders top and bottom. Top of apron flush with top of leg.` : `Top of apron flush with top of leg; ${jText(d.joinery)} and glue.` }}</text>
       </template>
 
       <!-- Top attachment -->
@@ -93,7 +103,6 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         <text :x="P(4 + d.apronT) + 10" :y="P(d.topT + 1.2)" class="bp-note">{{ d.apronH ? 'APRON' : 'CASE SIDE' }}</text>
         <BlueprintChain dir="v" :at="-24" :edge="0" :marks="[0, P(d.topT)]" :real="[0, d.topT]" />
         <BlueprintChain v-if="d.apronH" dir="v" :at="P(4) - 24" :edge="P(4)" :marks="[P(d.topT), P(d.topT + d.apronH)]" :real="[0, d.apronH]" />
-        <text x="0" :y="P(d.topT + Math.max(d.apronH, 2)) + 30" class="bp-note">{{ d.how === 'figure8' ? 'Figure-8 fastener in a shallow recess on top of the apron; screw up into the top with screws 1/8" shorter than it is thick. Never glue the top.' : 'Screw up through the case top with slotted holes so the top can move.' }}</text>
       </template>
 
       <!-- Shelf -->
@@ -104,7 +113,6 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         <text :x="P(1.2)" :y="P(d.shelfT + d.railH / 2)" class="bp-note">RAIL</text>
         <text :x="P(4)" :y="-6" text-anchor="middle" class="bp-note">SHELF BOARD</text>
         <BlueprintChain dir="v" :at="-24" :edge="0" :marks="[0, P(d.shelfT), P(d.shelfT + d.railH)]" :real="[0, d.shelfT, d.shelfT + d.railH]" />
-        <text x="0" :y="P(d.shelfT + d.railH) + 30" class="bp-note">Shelf boards sit on the rails; one 1-1/4" screw down into the rail at each end of every board.</text>
       </template>
 
       <!-- Carcass corner -->
@@ -115,7 +123,6 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         <text :x="P(d.t * 2.5)" :y="-6" text-anchor="middle" class="bp-note">TOP / BOTTOM</text>
         <text :x="P(d.t) + 8" :y="P(d.t * 4)" class="bp-note">SIDE</text>
         <BlueprintChain dir="v" :at="-24" :edge="0" :marks="[0, P(d.t)]" :real="[0, d.t]" />
-        <text x="0" :y="P(d.t * 6) + 30" class="bp-note">Top and bottom sit between the sides; {{ jText(d.joinery) }} and glue. Edge-band the front edges.</text>
       </template>
 
       <!-- Drawer -->
@@ -128,8 +135,8 @@ const jText = (j: string) => ({ pocket: 'pocket screws', screws: 'screws', dowel
         <text :x="P(1)" :y="P(5.5) + 16" text-anchor="middle" class="bp-note">BOX</text>
         <text :x="P(2.1)" :y="P(6.5) + 16" text-anchor="middle" class="bp-note">CASE</text>
         <BlueprintChain dir="h" :at="-16" :edge="0" :marks="[P(1.25), P(1.75)]" :real="[0, 0.5]" :labels="['SLIDE']" />
-        <text x="0" :y="P(6.5) + 40" class="bp-note">Side-mount slides need 1/2" each side. Boxes are {{ fmtIn(d.slide) }} deep for {{ fmtIn(d.slide) }} slides.</text>
       </template>
     </g>
+    <text v-for="(l, i) in noteLines" :key="i" :x="x + 20" :y="y + h - 18 - (noteLines.length - 1 - i) * 14" class="bp-note">{{ l }}</text>
   </g>
 </template>

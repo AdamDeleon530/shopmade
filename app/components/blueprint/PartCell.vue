@@ -12,6 +12,8 @@ const props = defineProps<{ part: Part, x: number, y: number, w: number, h: numb
 const MAKE: Record<Part['make'], string> = { 'as-is': 'Cut to length', rip: 'Rip, then cut', 'glue-up': 'Glue up', 'cut-from-sheet': 'Cut from sheet', buy: 'Buy' }
 const f = <K extends Feature['kind']>(k: K) => props.part.features?.find(x => x.kind === k) as Extract<Feature, { kind: K }> | undefined
 const fs = <K extends Feature['kind']>(k: K) => (props.part.features ?? []).filter(x => x.kind === k) as Array<Extract<Feature, { kind: K }>>
+const head = computed(() => `${props.part.name} × ${props.part.qty}, ${fmtIn(props.part.t)} thick`)
+const sub = computed(() => `${MAKE[props.part.make]}: ${props.part.stock.name}${props.part.boards && props.part.boards > 1 ? ` × ${props.part.boards}` : ''}, ${props.part.stock.material}`)
 const upright = computed(() => /legs?\b/i.test(props.part.name) && !!props.part.boxes.length && props.part.l > props.part.w * 3 && props.part.l > 12)
 
 const notes = computed(() => {
@@ -23,7 +25,7 @@ const notes = computed(() => {
   if (sm) out.push(`${sm.boards} boards about ${fmtIn(sm.boardW)} wide; dashed lines are glue seams.`)
   if (sl) out.push(`Space ${sl.count} boards ${fmtIn(sl.gap)} apart.`)
   for (const m of fs('mortise')) out.push(`Mortise for ${m.for}: ${fmtIn(m.thick)} x ${fmtIn(m.length)} x ${fmtIn(m.depth)} deep, ${fmtIn(m.fromTop)} from top, ${fmtIn(m.fromOutside)} from outside face.`)
-  if (props.part.notes && !t && !fs('mortise').length) out.push(props.part.notes)
+  if (props.part.notes && !t && !p && !d && !fs('mortise').length) out.push(props.part.notes)
   return out
 })
 /** Notes wrapped to the cell width, at most `max` lines */
@@ -37,7 +39,7 @@ const noteLines = computed(() => {
     }
     if (cur) lines.push(cur)
   }
-  const max = upright.value ? 14 : Math.max(2, Math.floor((props.h - 150) / 13) + 2)
+  const max = upright.value ? Math.floor((props.h - 100) / 14) : Math.max(2, Math.floor((props.h - 150) / 13))
   return lines.length > max ? [...lines.slice(0, max - 1), lines[max - 1]!.replace(/\s*\S*$/, '') + '…'] : lines
 })
 
@@ -47,7 +49,7 @@ const flat = computed(() => {
   const t = f('tenon')
   const ten = t?.length ?? 0
   const bodyL = p.l - 2 * ten
-  const roomW = props.w - 90, roomH = Math.max(40, props.h - 112 - Math.min(noteLines.value.length, 4) * 13)
+  const roomW = props.w - 120, roomH = Math.max(24, props.h - 118 - noteLines.value.length * 13)
   let k = Math.min(roomW / p.l, roomH / p.w)
   // Break long, thin parts so they don't turn into a line
   const broken = p.w * k < 22 && p.l / p.w > 8
@@ -55,7 +57,7 @@ const flat = computed(() => {
   const rh = Math.max(p.w * k, 12)
   const endL = broken ? Math.min(bodyL / 2, p.w * 3) : bodyL / 2
   const rw = (endL * 2 + 2 * ten) * k + (broken ? 30 : 0)
-  const rx = props.x + 56 + (roomW - rw) / 2
+  const rx = props.x + 80 + (roomW - rw) / 2
   const ry = props.y + 56 + (roomH - rh) / 2
   return { k, rh, rw, rx, ry, ten: ten * k, tw: (t?.width ?? 0) * k, endL: endL * k, broken, gap: broken ? 30 : 0 }
 })
@@ -68,17 +70,24 @@ const leg = computed(() => {
   const lw = p.w * k, lh = p.l * k
   const lx = props.x + 56 + (room.w - lw) / 2, ly = props.y + 70
   const shape = p.features?.find(x => x.kind === 'turned' || x.kind === 'tapered')
-  const poly = shape ? legSilhouette(shape, p.w, p.l, true).map(([u, z]) => `${lx + u * k},${ly + (p.l - z) * k}`).join(' ') : undefined
+  // The part itself is straight: a splayed leg is drawn as its blank, tapered evenly, ends cut at the splay angle
+  const splay = shape?.kind === 'tapered' ? shape.splay ?? 0 : 0
+  const cut = splay ? Math.tan(splay * Math.PI / 180) * p.w : 0
+  const fw = shape?.kind === 'tapered' ? p.w * shape.foot : p.w
+  const outline: Array<[number, number]> | undefined = splay
+    ? [[(p.w - fw) / 2, cut], [(p.w + fw) / 2, 0], [p.w, p.l - cut], [0, p.l]]
+    : shape ? legSilhouette(shape, p.w, p.l, true) : undefined
+  const poly = outline?.map(([u, z]) => `${lx + u * k},${ly + (p.l - z) * k}`).join(' ')
   const marks = fs('mortise').filter(m => m.face === 'long side').map(m => ({ y: ly + m.fromTop * k, h: m.length * k, x: lx + m.fromOutside * k, w: m.thick * k, m }))
   const chain: number[] = [0]
   for (const m of fs('mortise').filter(m => m.face === 'long side')) chain.push(m.fromTop, m.fromTop + m.length)
   const t = f('turned')
   if (t) chain.push(t.shape.topBlock * p.l, p.l - t.shape.footBlock * p.l)
   const tp = f('tapered')
-  if (tp) chain.push(p.l - tp.start * p.l)
+  if (tp && !tp.splay) chain.push(p.l - tp.start * p.l)
   chain.push(p.l)
   const uniq = [...new Set(chain.map(c => Math.round(c * 16) / 16))].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - a[i - 1]! > 0.2)
-  return { k, lw, lh, lx, ly, poly, marks, chain: uniq.map(c => ly + c * k), real: uniq }
+  return { k, lw, lh, lx, ly, poly, marks, chain: uniq.map(c => ly + c * k), real: uniq, splay }
 })
 </script>
 
@@ -87,8 +96,8 @@ const leg = computed(() => {
     <rect :x="x + 4" :y="y + 4" :width="w - 8" :height="h - 8" class="bp-thin" opacity="0.35" rx="4" />
     <circle :cx="x + 22" :cy="y + 24" r="12" class="bp-balloon" />
     <text :x="x + 22" :y="y + 28.5" text-anchor="middle" class="bp-letter">{{ part.letter }}</text>
-    <text :x="x + 42" :y="y + 22" class="bp-label">{{ part.name }}<tspan class="bp-note"> × {{ part.qty }}, {{ fmtIn(part.t) }} thick</tspan></text>
-    <text :x="x + 42" :y="y + 38" class="bp-note">{{ MAKE[part.make] }}: {{ part.stock.name }}<tspan v-if="part.boards && part.boards > 1"> × {{ part.boards }}</tspan>, {{ part.stock.material }}</text>
+    <text :x="x + 42" :y="y + 22" class="bp-label" v-bind="fitText(head, w - 54, 13)">{{ part.name }}<tspan class="bp-note"> × {{ part.qty }}, {{ fmtIn(part.t) }} thick</tspan></text>
+    <text :x="x + 42" :y="y + 38" class="bp-note" v-bind="fitText(sub, w - 54, 11)">{{ sub }}</text>
 
     <!-- Upright leg -->
     <template v-if="upright">
@@ -96,8 +105,12 @@ const leg = computed(() => {
       <rect v-else :x="leg.lx" :y="leg.ly" :width="leg.lw" :height="leg.lh" class="bp-part" />
       <rect v-for="(m, i) in leg.marks" :key="i" :x="m.x" :y="m.y" :width="Math.max(m.w, 2)" :height="m.h" class="bp-hidden" style="stroke: var(--bp-line)" />
       <BlueprintChain dir="v" :at="leg.lx + leg.lw + 30" :edge="leg.lx + leg.lw" :marks="leg.chain" :real="leg.real" />
-      <BlueprintChain dir="v" :at="leg.lx - 26" :edge="leg.lx" :marks="[leg.ly, leg.ly + leg.lh]" :real="[0, part.l]" />
+      <BlueprintChain v-if="leg.chain.length > 2" dir="v" :at="leg.lx - 26" :edge="leg.lx" :marks="[leg.ly, leg.ly + leg.lh]" :real="[0, part.l]" />
       <BlueprintChain dir="h" :at="leg.ly - 10" :edge="leg.ly" :marks="[leg.lx, leg.lx + leg.lw]" :real="[0, part.w]" :labels="['SQ']" />
+      <template v-if="leg.splay">
+        <text :x="leg.lx + leg.lw + 8" :y="leg.ly + 14" class="bp-dim-text">{{ leg.splay }}°</text>
+        <text :x="leg.lx - 8" :y="leg.ly + leg.lh - 4" text-anchor="end" class="bp-dim-text">{{ leg.splay }}°</text>
+      </template>
     </template>
 
     <!-- Flat part -->

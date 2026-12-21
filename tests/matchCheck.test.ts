@@ -41,3 +41,12 @@ describe('design writer reads leg shape and size from the photos', () => {
     expect(r.spec.legs.shape!.foot).toBe(0.45)
   })
 })
+
+describe('design names', () => {
+  it('never promise leaves or a set', () => {
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'oak extension dining table set', table: { apron: false } }, { width: 68, depth: 32, height: 30 })
+    if (!('spec' in r) || r.spec.kind !== 'table') throw new Error('expected a table')
+    expect(r.spec.name).toBe('Oak dining table')
+    expect(r.spec.apron).not.toBeNull() // legs always get an apron to join
+  })
+})

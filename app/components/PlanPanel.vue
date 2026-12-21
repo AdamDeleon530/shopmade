@@ -71,8 +71,11 @@ const lengthLabel = (inches: number) => `${inches / 12} ft`
 
     <!-- What the reviewer found comparing a drawing of this design with the photos -->
     <div v-if="match" class="mt-6 rounded-[16px] border-[1.5px] border-rule p-4">
-      <h3 class="text-[16px] font-semibold">Checked against your photos</h3>
-      <p class="text-[14px] text-graphite">A reviewer compared a drawing of this design with the photos{{ match.fixed.length ? ' and we corrected what was off' : '' }}.</p>
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 class="text-[16px] font-semibold">Checked against your photos</h3>
+        <p class="text-[15px]"><span class="stamp text-[22px] tabular-nums">{{ match.score }}</span><span class="text-graphite">/100 photo match</span></p>
+      </div>
+      <p class="text-[14px] text-graphite">A reviewer compared a drawing of this design with the photos, part by part{{ match.fixed.length ? ', and we redrew what was off' : '' }}.</p>
       <div class="mt-3 grid gap-4 text-[14.5px] sm:grid-cols-3">
         <div v-if="match.matches.length">
           <p class="font-medium">Matches</p>

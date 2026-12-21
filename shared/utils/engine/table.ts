@@ -45,14 +45,16 @@ export function cleanShape(style: TableSpec['legs']['style'], shape: LegShape | 
     if (profile[profile.length - 1]!.at < 1) profile.push({ at: 1, size: profile[profile.length - 1]!.size })
     return { topBlock, footBlock, profile }
   }
+  const splay = c(shape?.splay, 0, 12, 0)
   if (style === 'tapered') {
     const taperStart = c(shape?.taperStart, 0.3, 1 - apronFrac, 1 - apronFrac - 0.03)
-    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65) }
+    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65), ...(splay >= 1 ? { splay } : {}) }
   }
+  if (style === 'square' && splay >= 1) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, splay }
   return undefined
 }
 
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-4
 const box = (x: number, y: number, z: number, dx: number, dy: number, dz: number): Box => ({ x, y, z, dx, dy, dz })
 
 /** Legged tables and benches: legs, aprons, a glued-up top, optional lower shelf and stretchers. */
@@ -68,7 +70,6 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const topStock = boardStock(tier, thickTop >= 1.4 ? 'thick' : 'thin', o.topBoardW ?? (spec.top.boards === 'wide' ? 7.25 : 5.5))
   const topT = o.topT ?? (spec.top.thick && spec.top.thick > topStock.t + 0.1 ? spec.top.thick : topStock.t)
   const bw = o.topBoardW ?? topStock.w
-  const nTop = Math.ceil((D - 1e-6) / bw)
   const legH = H - topT
 
   // ---- legs
@@ -81,12 +82,33 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const legX = [oe, W - oe - s]
   const legY = [os, D - os - s]
 
+  // A split top is several pieces with a gap: end to end (gap across the width) or planks (gaps along the length)
+  const split = spec.top.split && spec.top.split.pieces > 1 ? spec.top.split : undefined
+  const n = split?.pieces ?? 1, g = split?.gap ?? 0
+  const across = split?.dir !== 'along'
+  const pieceL = split && across ? (W - (n - 1) * g) / n : W
+  const pieceW = split && !across ? (D - (n - 1) * g) / n : D
+  const nB = Math.ceil((pieceW - 1e-6) / bw)
+  const topBoxes = Array.from({ length: n }, (_, i) => across
+    ? box(i * (pieceL + g), 0, legH, pieceL, D, topT)
+    : box(0, i * (pieceW + g), legH, W, pieceW, topT))
+  const bevel = spec.top.edge === 'bevel' ? { width: r16(Math.min(1.5, topT)), edge: r16(topT * 0.45) } : undefined
+  const topFeatures: Feature[] = [
+    ...(nB > 1 ? [{ kind: 'seams' as const, boards: nB, boardW: pieceW / nB }] : []),
+    ...(bevel ? [{ kind: 'bevel' as const, ...bevel }] : [])
+  ]
+  const topNotes = [
+    split ? `${n} separate pieces with a ${fmtIn(g)} gap between them${across ? ' across the width' : ' along the length'}. Use ${fmtIn(g)} spacers when you attach them.` : '',
+    nB > 1 ? `Glue ${nB} boards edge to edge (${fmtIn(nB * bw)} wide), rip to ${fmtIn(pieceW)}, then cut to ${fmtIn(pieceL)}. Cut boards 2" long and trim after glue-up.` : '',
+    bevel ? `Bevel the underside of every outside edge: ${fmtIn(bevel.width)} in from the edge, leaving ${fmtIn(bevel.edge)} of edge showing.` : ''
+  ].filter(Boolean).join(' ')
   parts.push({
-    name: 'Top', qty: 1, stock: { ...topStock, t: topT, w: bw }, t: topT, w: D, l: W,
-    make: nTop > 1 ? 'glue-up' : 'as-is', boards: nTop, features: nTop > 1 ? [{ kind: 'seams', boards: nTop, boardW: D / nTop }] : [],
-    notes: nTop > 1 ? `Glue ${nTop} boards edge to edge (${fmtIn(nTop * bw)} wide), rip to ${fmtIn(D)}, then cut to ${fmtIn(W)}. Cut boards 2" long and trim after glue-up.` : undefined,
-    boxes: [box(0, 0, legH, W, D, topT)], base: true
+    name: split ? (across ? 'Top pieces' : 'Top planks') : 'Top', qty: n, stock: { ...topStock, t: topT, w: bw }, t: topT, w: r16(pieceW), l: r16(pieceL),
+    make: nB > 1 ? 'glue-up' : 'as-is', boards: nB, features: topFeatures,
+    notes: topNotes || undefined,
+    boxes: topBoxes, base: true
   })
+  const nTop = nB
 
   if (spec.legs.style === 'L') {
     // Two boards along one edge: face board 1x4 (3.5) and a side board ripped to 3.5 - 0.75
@@ -101,7 +123,13 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   }
   const apronFrac = spec.apron ? (spec.apron.height + 0.5) / legH : 0.12
   const shape = cleanShape(spec.legs.style, spec.legs.shape, apronFrac)
-  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot! }] : []
+  // Splayed feet must stay under the top: limit the lean to the overhang
+  const maxSplay = Math.atan(Math.max(0, Math.min(oe, os) - 0.5) / legH) * 180 / Math.PI
+  const splay = shape?.splay ? Math.round(Math.min(shape.splay, maxSplay) * 2) / 2 : 0
+  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot!, ...(splay ? { splay } : {}) }] : []
+  const tanA = Math.tan(splay * Math.PI / 180)
+  const legLen = splay ? r16(legH * Math.sqrt(1 + 2 * tanA * tanA)) : r16(legH)
+  const splayNote = splay ? ` Legs lean out ${splay}° both ways toward their corner: cut the top and foot at ${splay}° in both directions (a compound cut) so they sit flat.` : ''
   if (spec.legs.style === 'turned') {
     parts.push({ name: 'Turned legs (buy)', features: legFeatures, qty: 4, stock: { kind: 'buy', name: `turned leg ${fmtIn(s)} x ${fmtIn(Math.ceil(legH + 1), '')}"`, material: TIERS[tier].post.material, t: s, w: s },
       t: s, w: s, l: r16(legH), make: 'buy', notes: `Buy pre-turned legs at least ${fmtIn(legH + 1)} long and trim to ${fmtIn(legH)}, or turn your own on a lathe.`,
@@ -109,9 +137,13 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   } else if (spec.legs.style !== 'L') {
     const post = postStock(tier)
     const stock = s > post.t + 0.05 ? { ...post, name: `${fmtIn(s, '')}" square leg blank (glued up)`, t: s, w: s } : s >= 2.4 ? post : boardStock(tier, 'thick', s)
-    parts.push({ name: spec.legs.style === 'tapered' ? 'Legs (tapered)' : 'Legs', qty: 4, stock, t: s, w: s, l: r16(legH), features: legFeatures,
+    const legName = splay ? (spec.legs.style === 'tapered' ? 'Legs (splayed, tapered)' : 'Legs (splayed)') : spec.legs.style === 'tapered' ? 'Legs (tapered)' : 'Legs'
+    const taperNote = shape?.taperStart && shape.foot! < 1
+      ? (splay ? `Taper all four faces evenly from the top down to ${fmtIn(s * shape.foot!)} square at the foot.` : `Taper the two inside faces from ${fmtIn(legH * shape.taperStart)} above the floor down to ${fmtIn(s * shape.foot!)} at the foot.`) + ' Cut joinery before tapering.'
+      : ''
+    parts.push({ name: legName, qty: 4, stock, t: s, w: s, l: legLen, features: legFeatures,
       make: stock.t > s + 0.05 ? 'rip' : 'as-is',
-      notes: shape?.taperStart ? `Taper the two inside faces from ${fmtIn(legH * shape.taperStart)} above the floor down to ${fmtIn(s * shape.foot!)} at the foot. Cut joinery before tapering.` : undefined,
+      notes: (taperNote + splayNote).trim() || undefined,
       boxes: legX.flatMap(x => legY.map(y => box(x, y, 0, s, s, legH))), base: true })
   }
 
@@ -226,21 +258,23 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const notes = [
     'All dimensions in inches. Check every board\'s real thickness and width before cutting joinery.',
     `Base joints: ${jName}.`,
-    nTop > 1 ? `Top: ${nTop} boards glued edge to edge. It moves with the seasons, so fasten it with figure-8s and never glue it to the base.` : 'Top: fasten with figure-8s so it can move.',
+    `Top: ${n > 1 ? `${n} pieces with a ${fmtIn(g)} gap; ` : ''}${nTop > 1 ? `${nTop} boards glued edge to edge${n > 1 ? ' in each piece' : ''}. ` : ''}It moves with the seasons, so fasten it with figure-8s and never glue it to the base.`,
     spec.legs.style === 'turned' ? 'Legs are bought pre-turned; buy them long and trim from the top.' : spec.legs.style === 'tapered' ? 'Cut all joinery in the legs before tapering.' : '',
     'Dry-fit the whole base before glue. Measure diagonals; they should match within 1/16".'
   ].filter(Boolean)
   const steps = [
     `Buy the boards on the shopping list and let them sit in the room a few days.`,
-    nTop > 1 ? `Glue up the top from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(W)} x ${fmtIn(D)}.` : `Cut the top to ${fmtIn(W)} x ${fmtIn(D)}.`,
+    nTop > 1 ? `Glue up the top${n > 1 ? ` pieces (${n}), each` : ''} from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.` : `Cut the top${n > 1 ? ` pieces (${n})` : ''} to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.`,
+    bevel ? 'Cut the bevel on the underside of the top edges (table saw tilted, or a hand plane), then sand.' : '',
     spec.legs.style === 'turned' ? `Trim the bought legs to ${fmtIn(legH)}.` : `Cut the legs to ${fmtIn(legH)}.`,
-    mortise ? 'Lay out and cut the mortises in the legs (see the leg drawing), then the tenons on the aprons and rails. Fit each joint.' : joinery === 'pocket' ? 'Drill two pocket holes in each end of every apron and rail, on the inside face.' : joinery === 'dowels' ? 'Drill the dowel holes with a jig, matching each apron end to its leg.' : 'Pre-drill the screw holes through the legs.',
-    spec.legs.style === 'tapered' ? 'Taper the two inside faces of each leg.' : '',
-    'Glue up the two end assemblies (legs, end aprons, stretchers) first. Let them dry.',
-    'Join the end assemblies with the long aprons and rails. Check that the base is square.',
+    splay ? `Cut the ${splay}° compound angle at the top and foot of each leg.` : '',
+    mortise ? 'Lay out and cut the mortises in the legs (see the leg drawing), then the tenons on the aprons and rails. Fit each joint.' : joinery === 'pocket' ? 'Drill pocket holes in each end of every apron and rail, on the inside face.' : joinery === 'dowels' ? 'Drill the dowel holes with a jig, matching each apron end to its leg.' : 'Pre-drill the screw holes through the legs.',
+    shape?.taperStart && shape.foot! < 1 ? (splay ? 'Taper all four faces of each leg.' : 'Taper the two inside faces of each leg.') : '',
+    `Glue up the two end assemblies (legs, end aprons${stretcherInfo ? ', stretchers' : ''}) first. Let them dry.`,
+    `Join the end assemblies with the long aprons${shelfInfo ? ' and shelf rails' : ''}. Check that the base is square.`,
     spec.lowerShelf ? 'Fit the shelf boards on the rails with even gaps and screw them down.' : '',
     'Sand everything to 180 or 220 grit and ease the edges.',
-    'Attach the top upside down on a blanket with figure-8 fasteners.',
+    n > 1 ? `Attach the top pieces upside down on a blanket with figure-8 fasteners, with ${fmtIn(g)} spacers in the gap${n > 2 ? 's' : ''}.` : 'Attach the top upside down on a blanket with figure-8 fasteners.',
     'Apply the finish. Two to three coats, sanding lightly between.'
   ].filter(Boolean)
 
@@ -249,7 +283,8 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     { what: `Length: overhangs + legs + apron = ${fmtIn(W)}`, ok: near(2 * oe + 2 * s + longShoulder, W) },
     { what: `Width: overhangs + legs + end apron = ${fmtIn(D)}`, ok: near(2 * os + 2 * s + endShoulder, D) },
     { what: `Height: legs + top = ${fmtIn(H)}`, ok: near(legH + topT, H) },
-    { what: 'Top glue-up is at least as wide as the table', ok: nTop * bw >= D - 1e-6 }
+    { what: 'Top glue-up is at least as wide as each top piece', ok: nTop * bw >= pieceW - 1e-6 },
+    { what: `Top pieces and gaps add up to ${across ? fmtIn(W) : fmtIn(D)}`, ok: near(n * (across ? pieceL : pieceW) + (n - 1) * g, across ? W : D) }
   ]
 
   // ---- structural checks

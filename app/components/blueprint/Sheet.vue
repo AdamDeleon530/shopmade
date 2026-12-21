@@ -3,7 +3,12 @@
  * One blueprint sheet: 11 × 8.5 in landscape (drawn in 1/100 in), border, grid and title block.
  * The slot fills the drawing area: 1050 × 700 units starting at (25, 25).
  */
-defineProps<{ project: string, title: string, n: number, total: number, scale: string, date: string, rev?: string }>()
+const props = defineProps<{ project: string, title: string, n: number, total: number, scale: string, date: string, rev?: string }>()
+// The project name gets two lines and shrinks before it can run into the next box
+const projectLines = computed(() => {
+  const one = fitText(props.project, 400, 22)
+  return one.textLength ? wrapText(props.project, 400, 17, 2) : [props.project]
+})
 </script>
 
 <template>
@@ -18,11 +23,12 @@ defineProps<{ project: string, title: string, n: number, total: number, scale: s
       <g transform="translate(25 735)">
         <path d="M0 0H1050M430 0V90M640 0V90M760 0V90M880 0V90M960 0V90M430 45H1050" class="bp-thin" />
         <text x="14" y="26" class="bp-note">PROJECT</text>
-        <text x="14" y="62" class="bp-label" style="font-size: 22px; font-weight: 800">{{ project }}</text>
+        <text v-if="projectLines.length === 1" x="14" y="62" class="bp-label" style="font-size: 22px; font-weight: 800">{{ projectLines[0] }}</text>
+        <text v-for="(l, i) in projectLines.length > 1 ? projectLines : []" :key="i" x="14" :y="54 + i * 21" class="bp-label" style="font-size: 17px; font-weight: 800" v-bind="fitText(l, 404, 17)">{{ l }}</text>
         <text x="444" y="18" class="bp-note">SHEET TITLE</text>
-        <text x="444" y="37" class="bp-label">{{ title }}</text>
+        <text x="444" y="37" class="bp-label" v-bind="fitText(title, 196, 13)">{{ title }}</text>
         <text x="654" y="18" class="bp-note">SCALE</text>
-        <text x="654" y="37" class="bp-label" style="font-size: 12px">{{ scale }}</text>
+        <text x="654" y="37" class="bp-label" style="font-size: 12px" v-bind="fitText(scale, 100, 12)">{{ scale }}</text>
         <text x="774" y="18" class="bp-note">UNITS</text>
         <text x="774" y="37" class="bp-label">Inches</text>
         <text x="894" y="18" class="bp-note">REV</text>
@@ -30,11 +36,11 @@ defineProps<{ project: string, title: string, n: number, total: number, scale: s
         <text x="974" y="18" class="bp-note">SHEET</text>
         <text x="974" y="37" class="bp-label">{{ n }} of {{ total }}</text>
         <text x="444" y="63" class="bp-note">DATE</text>
-        <text x="444" y="80" class="bp-label">{{ date }}</text>
+        <text x="444" y="80" class="bp-label" v-bind="fitText(date, 196, 13)">{{ date }}</text>
         <text x="654" y="63" class="bp-note">DRAWN BY</text>
         <text x="654" y="80" class="bp-label">Shopmade</text>
         <text x="774" y="63" class="bp-note">NOTE</text>
-        <text x="774" y="80" class="bp-label" style="font-size: 12px">Measure before cutting</text>
+        <text x="774" y="80" class="bp-label" style="font-size: 12px" v-bind="fitText('Measure before cutting', 98, 12)">Measure before cutting</text>
       </g>
     </svg>
     <div class="bp-area"><slot /></div>

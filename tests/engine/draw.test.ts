@@ -63,3 +63,35 @@ describe('overall sheet layout', () => {
   }
   it('Hacienda table lands at a standard scale no smaller than 3/8" = 1\'-0"', () => expect([24, 32]).toContain(overallLayout(buildPlan(hacienda, 'mid')).scale.n))
 })
+
+describe('split top, bevel and splayed legs', () => {
+  const andy = {
+    kind: 'table' as const, use: 'dining' as const, name: 'Oak dining table', joinery: 'pocket' as const,
+    size: { width: 68.5, depth: 32.3125, height: 29.625 },
+    top: { boards: 'wide' as const, overhangEnd: 12, overhangSide: 5, thick: 1.5, edge: 'bevel' as const, split: { pieces: 2, gap: 0.5, dir: 'across' as const } },
+    legs: { style: 'tapered' as const, inset: 0, size: 3.5, shape: { topBlock: 0.1, footBlock: 0, taperStart: 0.9, foot: 0.6, splay: 7 } },
+    apron: { height: 2.5, setback: 0.5 }, lowerShelf: null, stretchers: 'none' as const
+  }
+  const plan = buildPlan(andy, 'mid')
+  it('makes two top pieces with the gap, adding up to the length', () => {
+    const top = plan.parts.find(p => p.name === 'Top pieces')!
+    expect(top.qty).toBe(2)
+    expect(top.l * 2 + 0.5).toBeCloseTo(68.5, 1)
+    expect(plan.asserts.filter(a => !a.ok)).toEqual([])
+  })
+  it('splayed legs are longer than the height and lean past their tops in the front view', () => {
+    const leg = plan.parts.find(p => /splayed/.test(p.name))!
+    expect(leg.l).toBeGreaterThan(29.625 - 1.5)
+    const r = orthoRects(plan, 'front').find(x => x.letter === leg.letter && x.x < 30)!
+    expect(Math.min(...r.poly!.map(p => p[0]))).toBeLessThan(r.x)
+  })
+  it('bevels the top edge in the front view and passes the pixel check', () => {
+    const t = orthoRects(plan, 'front').filter(x => x.isTop)
+    expect(t.every(x => x.poly && x.poly.length === 6)).toBe(true)
+    expect(isoMismatch(isoBoxes(plan), 160)).toBeLessThan(0.01)
+  })
+  it('steps only mention parts the table has', () => {
+    expect(plan.steps.join(' ')).not.toMatch(/stretcher|shelf/i)
+    expect(plan.steps.join(' ')).toMatch(/spacers/)
+  })
+})

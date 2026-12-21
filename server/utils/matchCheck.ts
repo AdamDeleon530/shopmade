@@ -20,20 +20,26 @@ export interface MatchResult {
   cannot: string[]
 }
 
-const RULES = `You check a furniture design drawing against the photos of the real piece.
-The first images are the customer's photos. The last two are our drawings of the design: a front view and a 3D view.
-Our drawings are simple line drawings; ignore color, wood grain, finish, hardware styling and the photo's camera angle.
+const RULES = `You are the last check before a customer sees a furniture plan. The design must match the piece in the photos;
+a plan that looks generic or "close enough" makes us look like a cheap knockoff, so be strict.
 
-Compare the build: overall proportions (width to height to depth), leg size and shape (square, tapered, turned profile,
-blocks at top and foot), top thickness and overhangs, aprons (present, height), lower shelf (present, height, slats or solid),
-stretchers, drawers, doors and their layout.
+The first images are the customer's photos. The last two are our drawings of the design: a front view and a 3D view.
+Our drawings are simple line drawings; ignore color, wood grain, finish, hardware styling and camera angle.
+
+Compare the build, part by part:
+- overall proportions (length to height to depth)
+- legs: size, shape (square, tapered, turned profile, blocks at top and foot), whether they lean out (splay) and how much,
+  where they sit (at the corners or set in)
+- top: thickness, edge (square or beveled underneath), overhangs, and whether it is one piece or separate pieces with gaps
+- aprons, lower shelf (height, slats or solid), stretchers, drawers, doors and their layout
 
 - matches: what already matches, short.
-- fixes: each difference our design options can change, as an instruction: "Legs are thicker: about 4 inches square",
-  "Turned profile has a large ball near the bottom and a thin neck below the top block", "No stretchers in the photo".
-- cannot: differences the plan can't draw (carvings, curved aprons, metal, round tops). Short.
-- score: 0 to 100 for how well the drawing matches the build in the photos.
-Be strict and specific; never invent differences.`
+- fixes: each difference our design can change, as a precise instruction with numbers: "Legs are thicker: about 4 inches
+  square", "Legs lean out about 6 degrees", "Top is two pieces with a 1/2 inch gap across the middle", "No stretchers".
+- cannot: differences the plan can't draw (carvings, curved parts, metal, round tops). Short.
+- score: 0 to 100 for how closely the drawing matches the build in the photos. 90+ only when a customer would call it the
+  same piece.
+Never invent differences, and never list color, finish or wood species.`
 
 const tool: Anthropic.Tool = {
   name: 'record_match',
