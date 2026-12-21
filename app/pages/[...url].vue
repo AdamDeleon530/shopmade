@@ -3,6 +3,7 @@ import type { Product } from '#shared/types/product'
 import type { ReadingStep as Step } from '#shared/types/steps'
 import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 import type { DiagramReading } from '#shared/types/diagram'
+import type { ResumeAction, ResumeState } from '#shared/utils/resume'
 
 const route = useRoute()
 const host = useRequestURL().hostname
@@ -149,8 +150,36 @@ const savedId = ref<string>()
 const sizeKnown = computed(() => hasDims.value || userDimsDone.value || useDrawingSize.value)
 const canSave = computed(() => !!product.value && !product.value.blocked && sizeKnown.value)
 
+/** Send to sign-in, remembering what they pressed (and any size or piece they chose) so it finishes on return */
+function signInThen(then: ResumeAction) {
+  const hash = buildResumeHash({ then, size: hasDims.value ? undefined : { ...askSize }, piece: piecePicked.value ? selectedPiece.value?.name : undefined })
+  return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath.split('#')[0] + hash)}`)
+}
+
+// Back from sign-in: restore what they chose, then finish the action once the page has what it needs
+const resume = ref<ResumeState>()
+onMounted(() => {
+  const r = readResumeHash(window.location.hash)
+  if (!r) return
+  history.replaceState(history.state, '', window.location.pathname + window.location.search)
+  if (!loggedIn.value) return
+  if (r.size) Object.assign(askSize, r.size)
+  resume.value = r
+})
+watch([resume, () => status.value, drawingStatus, sizeKnown, drawingPieces], () => {
+  const r = resume.value
+  if (!r || status.value === 'pending' || !product.value || product.value.blocked) return
+  if (product.value.diagrams?.length && (drawingStatus.value === 'idle' || drawingStatus.value === 'reading')) return
+  // Re-pick the piece once the drawing is back (it loads after the page)
+  if (r.piece && drawingPieces.value.some(p => p.name === r.piece)) { piece.value = r.piece; piecePicked.value = true }
+  resume.value = undefined
+  if (!sizeKnown.value) return // nothing to run yet; the size question is on screen
+  if (r.then === 'check') runCheck()
+  else savePlan()
+})
+
 async function runCheck() {
-  if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
+  if (!loggedIn.value) return signInThen('check')
   checking.value = true
   checkError.value = ''
   try {
@@ -163,7 +192,7 @@ async function runCheck() {
   }
 }
 async function savePlan() {
-  if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
+  if (!loggedIn.value) return signInThen('save')
   saving.value = true
   try {
     const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, ...sizeBody(), checkId: check.value?.id, answers: { ...answers.value, ...drawingAnswers.value } } })
