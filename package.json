@@ -1,0 +1,36 @@
+{
+  "name": "shopmade",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run",
+    "typecheck": "nuxt typecheck",
+    "vercel-build": "node scripts/migrate.mjs && nuxt build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/public-sans": "^5.3.1",
+    "@iconify-json/lucide": "^1.2.168",
+    "@neondatabase/serverless": "^1.2.2",
+    "@nuxt/ui": "^4.13.3",
+    "drizzle-orm": "^0.45.4",
+    "node-html-parser": "^9.0.22",
+    "nuxt": "^4.7.1",
+    "nuxt-auth-utils": "^0.6.5",
+    "tailwindcss": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^5",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3"
+  }
+}

@@ -1,0 +1,79 @@
+import type { Product } from '../../shared/types/product'
+import { isPrivateHost, storeName } from '../../shared/utils/targetUrl'
+import { looksLikeChallenge, parseListing } from './listing'
+
+const UA = (contact: string) => `ShopmadeBot/0.1 (+${contact})`
+
+/**
+ * Fetch and read a product page. Never throws for store problems: a blocked or
+ * failed read comes back as a Product with `blocked` set, so the page can offer
+ * screenshots or the browser extension instead of an error.
+ */
+export async function fetchListing(url: string, contact: string): Promise<Product> {
+  const empty = (reason: NonNullable<Product['blocked']>['reason'], status?: number): Product => ({
+    url, store: storeName(url), title: '', photos: [], materials: [], sources: [], blocked: { reason, status }
+  })
+
+  const u = new URL(url)
+  if (isPrivateHost(u.hostname)) return empty('network')
+  if (!(await robotsAllows(u, contact))) return empty('robots')
+
+  let res: Response
+  try {
+    res = await fetch(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10_000),
+      headers: { 'user-agent': UA(contact), accept: 'text/html,application/xhtml+xml', 'accept-language': 'en-US,en;q=0.8' }
+    })
+  } catch {
+    return empty('network')
+  }
+  if (isPrivateHost(new URL(res.url || url).hostname)) return empty('network')
+  if (!res.ok) return empty(res.status === 403 || res.status === 429 ? 'challenge' : 'http', res.status)
+
+  const html = (await res.text()).slice(0, 3_000_000)
+  if (looksLikeChallenge(html)) return empty('challenge', res.status)
+  return parseListing(html, res.url || url)
+}
+
+/** Minimal robots.txt check for our user agent and "*". Unknown or missing robots.txt allows. */
+export async function robotsAllows(u: URL, contact: string): Promise<boolean> {
+  let body = ''
+  try {
+    const r = await fetch(`${u.origin}/robots.txt`, { signal: AbortSignal.timeout(4_000), headers: { 'user-agent': UA(contact) } })
+    if (!r.ok) return true
+    body = await r.text()
+  } catch {
+    return true
+  }
+  return robotsTxtAllows(body, u.pathname + u.search)
+}
+
+export function robotsTxtAllows(robots: string, path: string, agent = 'shopmadebot'): boolean {
+  const groups: Array<{ agents: string[]; rules: Array<{ allow: boolean; path: string }> }> = []
+  let cur: (typeof groups)[number] | undefined
+  let lastWasAgent = false
+  for (const raw of robots.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim()
+    const m = line.match(/^([a-z-]+)\s*:\s*(.*)$/i)
+    if (!m) continue
+    const key = m[1]!.toLowerCase(); const val = m[2]!.trim()
+    if (key === 'user-agent') {
+      if (!cur || !lastWasAgent) { cur = { agents: [], rules: [] }; groups.push(cur) }
+      cur.agents.push(val.toLowerCase()); lastWasAgent = true
+    } else if ((key === 'allow' || key === 'disallow') && cur) {
+      lastWasAgent = false
+      if (val) cur.rules.push({ allow: key === 'allow', path: val })
+    }
+  }
+  const mine = groups.find(g => g.agents.some(a => a !== '*' && agent.includes(a))) ?? groups.find(g => g.agents.includes('*'))
+  if (!mine) return true
+  let best: { allow: boolean; len: number } | undefined
+  for (const r of mine.rules) {
+    const re = new RegExp('^' + r.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'))
+    if (re.test(path) && (!best || r.path.length > best.len || (r.path.length === best.len && r.allow))) {
+      best = { allow: r.allow, len: r.path.length }
+    }
+  }
+  return best ? best.allow : true
+}

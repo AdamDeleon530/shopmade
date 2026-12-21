@@ -1,0 +1,156 @@
+import { parse, type HTMLElement } from 'node-html-parser'
+import type { Product, ProductDimensions } from '../../shared/types/product'
+import { parseDimensions, toInches } from '../../shared/utils/parseDimensions'
+import { storeName } from '../../shared/utils/targetUrl'
+
+/**
+ * Read a product page in order of trust:
+ *   1. JSON-LD Product data (what stores publish for Google)
+ *   2. Open Graph tags
+ *   3. The specs section (tables, definition lists, bullet lists mentioning dimensions)
+ *   4. Visible page text
+ */
+export function parseListing(html: string, url: string): Product {
+  const root = parse(html, { comment: false })
+  const product: Product = { url, store: storeName(url), title: '', photos: [], materials: [], sources: [] }
+
+  const ld = findJsonLdProduct(root)
+  if (ld) {
+    product.sources.push('json-ld')
+    product.title = text(ld.name)
+    product.brand = text(typeof ld.brand === 'object' ? ld.brand?.name : ld.brand) || undefined
+    product.photos.push(...images(ld.image, url))
+    const offer = Array.isArray(ld.offers) ? ld.offers[0] : ld.offers
+    const amount = Number(offer?.price ?? offer?.lowPrice ?? offer?.priceSpecification?.price)
+    if (Number.isFinite(amount) && amount > 0) {
+      product.price = { amount, currency: text(offer?.priceCurrency ?? offer?.priceSpecification?.priceCurrency) || 'USD' }
+    }
+    const mat = ld.material
+    if (mat) product.materials.push(...(Array.isArray(mat) ? mat : [mat]).map(text).filter(Boolean))
+    product.dims = dimsFromJsonLd(ld)
+  }
+
+  const og = (p: string) => root.querySelector(`meta[property="${p}"]`)?.getAttribute('content')
+    ?? root.querySelector(`meta[name="${p}"]`)?.getAttribute('content')
+  const ogTitle = og('og:title')
+  const ogImage = og('og:image')
+  if (ogTitle || ogImage) {
+    product.sources.push('open-graph')
+    if (!product.title && ogTitle) product.title = ogTitle.trim()
+    if (ogImage) product.photos.push(...images(ogImage, url))
+    const ogPrice = Number(og('product:price:amount') ?? og('og:price:amount'))
+    if (!product.price && Number.isFinite(ogPrice) && ogPrice > 0) {
+      product.price = { amount: ogPrice, currency: og('product:price:currency') ?? og('og:price:currency') ?? 'USD' }
+    }
+  }
+
+  if (!product.dims) {
+    const specs = specsText(root)
+    const d = parseDimensions(specs)
+    if (d) { product.dims = d; product.sources.push('specs') }
+  }
+  if (!product.dims) {
+    const body = root.querySelector('body')?.structuredText ?? ''
+    const d = parseDimensions(nearDimensionWords(body))
+    if (d) { product.dims = d; product.sources.push('page-text') }
+  }
+  if (!product.materials.length) {
+    const m = (root.querySelector('body')?.structuredText ?? '').match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,80})/i)
+    if (m) product.materials.push(m[1]!.trim())
+  }
+
+  if (!product.title) product.title = root.querySelector('title')?.text.trim() ?? ''
+  product.photos = [...new Set(product.photos)].slice(0, 12)
+  return product
+}
+
+/** True when the page is a bot wall, not a product page. */
+export function looksLikeChallenge(html: string): boolean {
+  return /captcha|are you a robot|access denied|px-captcha|cf-chl|challenge-platform|verify you are human/i.test(html.slice(0, 20000))
+}
+
+// ---------------------------------------------------------------- helpers
+
+function findJsonLdProduct(root: HTMLElement): any | undefined {
+  for (const s of root.querySelectorAll('script[type="application/ld+json"]')) {
+    let data: any
+    try { data = JSON.parse(s.rawText.trim()) } catch { continue }
+    const found = walk(data)
+    if (found) return found
+  }
+  return undefined
+}
+
+function walk(node: any): any | undefined {
+  if (!node || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const n of node) { const f = walk(n); if (f) return f }
+    return undefined
+  }
+  const t = node['@type']
+  const types = Array.isArray(t) ? t : [t]
+  if (types.some((x: unknown) => x === 'Product' || x === 'ProductGroup')) {
+    // A ProductGroup lists variants in hasVariant; use the first variant for price and images if missing
+    if (types.includes('ProductGroup') && Array.isArray(node.hasVariant) && node.hasVariant.length) {
+      const v = node.hasVariant[0]
+      return { ...v, ...node, offers: node.offers ?? v.offers, image: node.image ?? v.image }
+    }
+    return node
+  }
+  return walk(node['@graph']) ?? walk(node.mainEntity)
+}
+
+function dimsFromJsonLd(ld: any): ProductDimensions | undefined {
+  const q = (v: any): number | undefined => {
+    if (v == null) return undefined
+    if (typeof v === 'number') return v
+    if (typeof v === 'string') return toInches(v.replace(/[^\d./' -]/g, '').trim(), /cm/i.test(v) ? 'cm' : /mm/i.test(v) ? 'mm' : 'in')
+    const unit = String(v.unitCode ?? v.unitText ?? 'in').toLowerCase()
+    const map: Record<string, string> = { inh: 'in', cmt: 'cm', mmt: 'mm', ft: 'ft', fot: 'ft' }
+    return toInches(String(v.value), map[unit] ?? unit)
+  }
+  const out: ProductDimensions = {}
+  const w = q(ld.width), d = q(ld.depth), h = q(ld.height)
+  if (w) out.width = { value: w, source: 'listing' }
+  if (d) out.depth = { value: d, source: 'listing' }
+  if (h) out.height = { value: h, source: 'listing' }
+  if ([w, d, h].filter(Boolean).length >= 2) { out.raw = 'Product data (JSON-LD)'; return out }
+
+  // additionalProperty: [{ name: "Overall Dimensions", value: "84\"W x 40\"D x 30\"H" }]
+  const props = Array.isArray(ld.additionalProperty) ? ld.additionalProperty : []
+  for (const p of props) {
+    const name = String(p?.name ?? '')
+    if (/dimension|size|overall/i.test(name)) {
+      const parsed = parseDimensions(`${p.value ?? ''} ${p.unitText ?? ''}`)
+      if (parsed) return parsed
+    }
+  }
+  return undefined
+}
+
+function specsText(root: HTMLElement): string {
+  const chunks: string[] = []
+  for (const el of root.querySelectorAll('table, dl, ul, section, div')) {
+    const t = el.structuredText
+    if (t.length < 2000 && /dimension|overall|width|depth|height/i.test(t)) chunks.push(t)
+  }
+  // Smallest blocks first: they are the most specific
+  return chunks.sort((a, b) => a.length - b.length).slice(0, 6).join('\n')
+}
+
+function nearDimensionWords(body: string): string {
+  return body.split('\n').filter(l => /dimension|overall|\bW\b|\bH\b|width|height|depth/i.test(l)).slice(0, 20).join('\n')
+}
+
+function images(v: any, base: string): string[] {
+  const list = Array.isArray(v) ? v : v ? [v] : []
+  return list
+    .map((x: any) => (typeof x === 'string' ? x : x?.url ?? x?.contentUrl))
+    .filter((x: any): x is string => typeof x === 'string' && x.length > 0)
+    .map((x: string) => { try { return new URL(x, base).toString() } catch { return '' } })
+    .filter(Boolean)
+}
+
+function text(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
+}

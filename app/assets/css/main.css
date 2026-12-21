@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+/* Self-hosted variable fonts: no third-party requests */
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/public-sans/wght.css";
+
+/*
+  Shopmade design tokens. Every color has one job:
+  - blueprint: primary actions and blueprint sheets
+  - ink: text (never pure black)
+  - film: page background (never pure white)
+  - graphite: secondary text
+  - tape: measurements and focus rings ONLY
+  - pencil (red): problems and "check this", always with an icon and words
+*/
+@theme static {
+  --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-blueprint-50: #F0F3FA;
+  --color-blueprint-100: #E0E8F5;
+  --color-blueprint-200: #C1D1EB;
+  --color-blueprint-300: #93AEDC;
+  --color-blueprint-400: #5D85CB;
+  --color-blueprint-500: #2560C5;
+  --color-blueprint-600: #1F4FA3;
+  --color-blueprint-700: #194085;
+  --color-blueprint-800: #14346B;
+  --color-blueprint-900: #0F2751;
+  --color-blueprint-950: #0B1B38;
+
+  --color-ink: #14233F;
+  --color-film: #EEF1F4;
+  --color-sheet: #F7F9FB;
+  --color-graphite: #5B6474;
+  --color-rule: #D3DAE3;
+  --color-tape: #F2C21B;
+  --color-tape-soft: #FCF2C8;
+  --color-pencil: #B8352B;
+  --color-band: #183F86;
+
+  --radius-card: 16px;
+  --radius-field: 10px;
+
+  --ease-out-ui: cubic-bezier(.23, 1, .32, 1);
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+}
+
+:root {
+  --ui-bg: var(--color-film);
+  --ui-text: var(--color-ink);
+  --ui-text-muted: var(--color-graphite);
+  --ui-border: var(--color-rule);
+  --ui-radius: 0.625rem;
+  /* Brand blue for buttons and links (6.9:1 on film) */
+  --ui-primary: var(--ui-color-primary-600);
+}
+.dark {
+  --color-ink: #E6ECF5;
+  --color-film: #0F1A2E;
+  --color-sheet: #14223B;
+  --color-graphite: #A3AEC2;
+  --color-rule: #2A3A57;
+  --color-tape-soft: #3A3410;
+  --color-pencil: #F08A80;
+  --ui-bg: var(--color-film);
+  --ui-text: var(--color-ink);
+  --ui-text-muted: var(--color-graphite);
+  --ui-border: var(--color-rule);
+  --ui-primary: var(--ui-color-primary-300);
+}
+
+html { scroll-padding-top: 72px; }
+body {
+  background: var(--color-film);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  overflow-x: clip;
+}
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.05; text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--color-tape); outline-offset: 2px; }
+
+/* The one wide, heavy display style: like a lumber grade stamp */
+.stamp { font-family: var(--font-display); font-variation-settings: "wdth" 116; font-weight: 850; letter-spacing: -0.012em; }
+
+/* A measurement. Yellow means "this number is a real measurement". */
+.measure {
+  white-space: nowrap;
+  background: var(--color-tape-soft);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.blueprint-grid {
+  background-color: var(--color-band);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .07) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,194 @@
+<script setup lang="ts">
+import type { Product } from '#shared/types/product'
+import type { ReadingStep as Step } from '#shared/types/steps'
+
+const route = useRoute()
+const host = useRequestURL().hostname
+const target = computed(() => targetFromPath(route.fullPath, [host]))
+
+const { data: product, status, error, refresh } = await useFetch<Product>('/api/extract', {
+  method: 'POST',
+  body: computed(() => ({ url: target.value })),
+  key: computed(() => `listing:${target.value}`),
+  immediate: !!target.value,
+  watch: [target]
+})
+
+// Ask for the size when the listing doesn't give it (never guess from the photo first)
+const askSize = reactive({ width: undefined as number | undefined, depth: undefined as number | undefined, height: undefined as number | undefined })
+const hasDims = computed(() => !!product.value?.dims)
+const userDimsDone = computed(() => !!(askSize.width && askSize.depth && askSize.height))
+
+const steps = computed<Step[]>(() => {
+  if (status.value === 'pending') {
+    return [
+      { label: 'Reading the product page', state: 'now' },
+      { label: 'Finding the size', state: 'todo' },
+      { label: 'Checking each part against the photos', state: 'later' },
+      { label: 'Drawing your blueprints', state: 'later' }
+    ]
+  }
+  const p = product.value
+  if (!p) return []
+  if (p.blocked) {
+    return [
+      { label: `${p.store} didn't let us read this page`, state: 'problem', detail: blockedDetail(p) },
+      { label: 'Checking each part against the photos', state: 'later' },
+      { label: 'Drawing your blueprints', state: 'later' }
+    ]
+  }
+  return [
+    { label: `Found the product${p.photos.length ? ` and ${p.photos.length} photo${p.photos.length > 1 ? 's' : ''}` : ''}`, state: 'done' },
+    hasDims.value
+      ? { label: 'Store dimensions found', state: 'done', detail: p.dims?.orderAssumed ? 'Listed without labels, read as width × depth × height. Check it below.' : undefined }
+      : userDimsDone.value
+        ? { label: 'Size from you', state: 'done' }
+        : { label: 'We need the size', state: 'problem', detail: 'This page doesn\'t list dimensions.' },
+    { label: 'Checking each part against the photos', state: 'later', detail: 'Arrives in week 3' },
+    { label: 'Drawing your blueprints', state: 'later', detail: 'Arrives in week 5' }
+  ]
+})
+
+function blockedDetail(p: Product) {
+  switch (p.blocked?.reason) {
+    case 'robots': return 'The store asks automated readers to skip this page, so we did.'
+    case 'challenge': return 'The store showed a bot check instead of the product.'
+    case 'http': return `The store answered with error ${p.blocked.status ?? ''}.`.trim()
+    default: return 'We couldn\'t reach the store.'
+  }
+}
+
+const money = (p?: Product['price']) => p ? new Intl.NumberFormat('en-US', { style: 'currency', currency: p.currency, maximumFractionDigits: 0 }).format(p.amount) : ''
+
+// Save to the user's account
+const { loggedIn } = useUserSession()
+const toast = useToast()
+const saving = ref(false)
+const savedId = ref<string>()
+const canSave = computed(() => !!product.value && !product.value.blocked && (hasDims.value || userDimsDone.value))
+async function savePlan() {
+  if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
+  saving.value = true
+  try {
+    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize } } })
+    savedId.value = res.id
+    toast.add({ title: 'Plan saved', description: 'Find it any time under My plans.', actions: [{ label: 'My plans', to: '/plans' }] })
+  } catch (e: any) {
+    toast.add({ title: 'Plan not saved', description: e?.data?.statusMessage || e?.statusMessage || 'Try again in a moment.', color: 'error' })
+  } finally {
+    saving.value = false
+  }
+}
+
+useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.title}` : 'Reading the listing' })
+</script>
+
+<template>
+  <div class="min-h-dvh">
+    <AppHeader>
+      <UButton to="/" variant="ghost" color="neutral" class="min-h-11">New link</UButton>
+    </AppHeader>
+
+    <main class="mx-auto w-full max-w-[1180px] px-5 py-10">
+      <!-- Not a product link -->
+      <section v-if="!target" class="max-w-[620px]" aria-labelledby="bad-title">
+        <h1 id="bad-title" class="stamp text-[40px]">That isn't a product link</h1>
+        <p class="mt-4 text-graphite">After <span class="font-semibold text-ink">shopmade.app/</span>, put the full address of a product page, for example <code class="text-[15px]">shopmade.app/https://www.store.com/products/oak-table</code>.</p>
+        <UButton to="/" size="xl" class="mt-6 min-h-12">Paste a link</UButton>
+      </section>
+
+      <!-- Request failed (our side) -->
+      <section v-else-if="error" class="max-w-[620px]" aria-labelledby="err-title">
+        <h1 id="err-title" class="stamp text-[40px]">We couldn't read that link</h1>
+        <p class="mt-4 text-graphite">{{ error.statusMessage || 'Something went wrong on our side.' }}</p>
+        <UButton size="xl" class="mt-6 min-h-12" @click="refresh()">Try again</UButton>
+      </section>
+
+      <div v-else class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start">
+        <!-- Left: what we found -->
+        <section aria-labelledby="product-title">
+          <p class="text-[15px] text-graphite truncate">
+            <a :href="target" target="_blank" rel="noopener" class="underline decoration-rule underline-offset-4 hover:text-ink">{{ product?.store || target }}</a>
+          </p>
+          <h1 id="product-title" class="stamp mt-2 text-[34px] sm:text-[44px]">
+            <template v-if="status === 'pending'">Reading the listing</template>
+            <template v-else-if="product?.blocked">Send us the listing another way</template>
+            <template v-else>{{ product?.title || 'Untitled product' }}</template>
+          </h1>
+
+          <div v-if="product && !product.blocked" class="mt-6 grid grid-cols-2 overflow-hidden rounded-[14px] border-[1.5px] border-rule">
+            <div class="p-4">
+              <span class="block text-[13.5px] text-graphite">Buy it</span>
+              <strong class="stamp block text-[30px] tabular-nums">{{ money(product.price) || 'No price listed' }}</strong>
+            </div>
+            <div class="border-l-[1.5px] border-rule bg-blueprint-50 p-4 dark:bg-blueprint-950">
+              <span class="block text-[13.5px] text-graphite">Build it</span>
+              <strong class="mt-1 block text-[17px] font-semibold leading-snug text-graphite">Priced once your plan is drawn</strong>
+            </div>
+          </div>
+
+          <dl v-if="product && !product.blocked" class="mt-6 grid gap-3 text-[16px]">
+            <div v-if="product.dims" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+              <dt class="text-graphite">Size</dt>
+              <dd><MeasureValue :dims="product.dims" /> <span class="text-graphite text-[14px]">from the listing</span></dd>
+            </div>
+            <div v-if="product.materials.length" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+              <dt class="text-graphite">Materials</dt>
+              <dd>{{ product.materials.join(', ') }}</dd>
+            </div>
+            <div v-if="product.brand" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+              <dt class="text-graphite">Brand</dt>
+              <dd>{{ product.brand }}</dd>
+            </div>
+          </dl>
+
+          <!-- Size question when the listing has none -->
+          <form v-if="product && !product.blocked && !product.dims" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>
+            <h2 class="stamp text-[22px]">How big is it, roughly?</h2>
+            <p class="mt-1 text-[15px] text-graphite">This page doesn't list a size. A rough answer in inches is fine; we never guess sizes from the photo alone.</p>
+            <div class="mt-4 grid grid-cols-3 gap-3">
+              <UFormField label="Width" name="w"><UInput v-model.number="askSize.width" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
+              <UFormField label="Depth" name="d"><UInput v-model.number="askSize.depth" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
+              <UFormField label="Height" name="h"><UInput v-model.number="askSize.height" type="number" inputmode="decimal" min="1" placeholder="in" class="w-full" :ui="{ base: 'text-base min-h-11' }" /></UFormField>
+            </div>
+          </form>
+
+          <!-- Blocked: other ways in -->
+          <div v-if="product?.blocked" class="mt-6 grid gap-3 max-w-[520px]">
+            <p class="text-graphite">{{ blockedDetail(product) }} You can still get a plan:</p>
+            <UButton size="xl" disabled class="min-h-12 justify-center">Upload screenshots of the page</UButton>
+            <UButton size="lg" variant="outline" color="neutral" disabled class="min-h-11 justify-center">Use the Shopmade browser button</UButton>
+            <p class="text-[13.5px] text-graphite">Screenshots and the browser button arrive in weeks 3 and 7.</p>
+          </div>
+
+          <ul v-if="product?.photos.length" class="mt-8 flex gap-3 overflow-x-auto pb-2" aria-label="Store photos">
+            <li v-for="(src, i) in product.photos.slice(0, 6)" :key="src" class="shrink-0">
+              <a :href="target" target="_blank" rel="noopener">
+                <img :src="src" :alt="`Store photo ${i + 1} of ${product.title}`" referrerpolicy="no-referrer" loading="lazy" class="h-28 w-36 rounded-[10px] object-cover bg-rule">
+              </a>
+            </li>
+          </ul>
+          <p v-if="product?.photos.length" class="mt-1 text-[13px] text-graphite">Photos belong to {{ product.store }}; they link back to the product page.</p>
+        </section>
+
+        <!-- Right: progress -->
+        <section aria-labelledby="progress-title" class="rounded-[16px] border-[1.5px] border-rule bg-sheet p-6">
+          <h2 id="progress-title" class="stamp text-[24px]">Your plan</h2>
+          <div class="mt-5" aria-live="polite">
+            <ReadingSteps :steps="steps" />
+          </div>
+          <div v-if="product && !product.blocked" class="mt-6 border-t-[1.5px] border-rule pt-5">
+            <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="savePlan">
+              {{ savedId ? 'Saved. Update plan' : 'Save plan' }}
+            </UButton>
+            <p class="mt-2 text-[13.5px] text-graphite">
+              <template v-if="!canSave">Add the size first so the plan is built to the right measurements.</template>
+              <template v-else-if="!loggedIn">You'll sign in with Google first. It takes one tap.</template>
+              <template v-else>Saved plans update as each step finishes.</template>
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</template>
