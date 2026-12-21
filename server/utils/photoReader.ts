@@ -18,33 +18,57 @@ export interface ReadingContext {
 
 // ---------- Prompts ----------
 
-const READER_RULES = `You are checking product photos so a woodworker can build a faithful copy of the piece.
+/** Shared by both steps: who we are building for, and what is worth asking. */
+const BUILDER = `The customer will build this themselves from standard stock they can buy at a home center or lumberyard:
+dimensional lumber (1x2 to 1x12, 2x2 to 2x12, 4x4), 3/4" and 1/2" plywood, hardwood boards (oak, maple, walnut, poplar),
+dowels, and ordinary screws, glue and hardware. Never factory parts: no MDF, veneer, particleboard, molded, bent or
+laminated parts. When the store's piece uses one of those, describe the buildable equivalent instead
+(a veneered top becomes glued-up boards or plywood with edge banding; an MDF panel becomes 3/4" plywood).
 
-Describe only what the photos show. Rules:
-- Never add a part you cannot see. A builder may want extra stretchers or braces; list those under "upgrades", never under "parts".
-- For every part, say how it is SHAPED and BUILT, not just what it is. Legs in particular: solid square post, turned, tapered, or L-shaped from two boards joined along an edge? Look for end grain, seams, glue lines, reveals and shadow lines at the corners and tops.
+A question is only worth asking when BOTH are true:
+1. The answer changes the cut list or how it goes together: how many parts, a part's shape (solid post vs. L-shaped
+   from two boards), whether a part exists at all (back panel, lower shelf, stretcher), slat spacing, whether legs sit
+   at the corners or are set in, whether the top overhangs.
+2. A person can answer it by looking at the photo or the real piece, or by simply choosing what they prefer.
+Never ask about veneer vs. solid wood, MDF, the factory's hidden joinery, finishes, brands or anything else the
+customer can't see or that we choose for them anyway. We pick the joinery for them.
+Write each question in plain words, say in "why" what changes in their build, and make every option something
+they can recognise in the photo.`
+
+const READER_RULES = `You are reading product photos so someone can build their own version of the piece.
+
+${BUILDER}
+
+Describe only what the photos show:
+- Never add a part you cannot see. Extra stretchers, braces or a back a builder might want go under "upgrades", never "parts".
+- For every part, say how it is SHAPED and BUILT so it can be cut from standard stock. Legs in particular: solid square
+  post, turned, tapered, or L-shaped from two boards along an edge? Look for end grain, seams, reveals and shadow lines.
 - Count each kind of part carefully and say which photo numbers show it.
-- When the photos cannot settle something that changes how it is built (hidden joinery, solid vs. built-up, a back panel you can't see), put it in "unknowns" with 2 to 4 short answer options. Do not guess.
-- Do not estimate any dimensions. Sizes come from the store listing or the customer.
-- Material: say what it looks like ("cedar boards", "painted MDF", "plywood with edge banding") or "unknown".
+- "material": the store-bought stock to build it from ("1x4 board", "2x2", "3/4 in plywood", "5/4 oak board",
+  "1 in dowel"), picked to match how thick and wide the part looks.
+- Put anything the photos can't settle in "unknowns" only if it passes both tests above, with 2 to 4 short options.
+- Do not estimate overall dimensions. Sizes come from the store listing or the customer.
 - Note watermarks, logos or "plans by" credits that suggest the photo comes from someone's published build plans.
-- Note objects of known size (a cooler, a dining chair, a door, a person) under "sizingObjects".
-Use plain words a weekend builder understands.`
+- Note objects of known size (a cooler, a dining chair, a door, a person) under "sizingObjects".`
 
 const READER_ORDER = {
   a: 'Work from the top of the piece down to the floor.',
   b: 'Work from the floor up: start with how the piece meets the ground, then the frame, then the top. Do not assume anything about construction until you have looked at every corner.'
 }
 
-const RECONCILE_RULES = `Two readers looked at the same product photos without seeing each other's answer. Combine their readings into one parts list for a builder.
+const RECONCILE_RULES = `Two readers looked at the same product photos without seeing each other's answer. Combine their readings into one parts list for a home builder.
+
+${BUILDER}
 
 Rules:
-- A part goes in "parts" when both readers agree on how many there are and how they are shaped and built. Minor wording differences are agreement.
-- When they disagree on count, shape, material or joinery in a way that changes the build, do NOT pick one. Make a question with options drawn from both readings, and leave that detail out of the part (write "see question" in that field).
+- A part goes in "parts" when both readers agree on how many there are and how they are shaped. Minor wording differences are agreement.
+- When they disagree on count or shape in a way that changes the cut list, do NOT pick one. Ask, with options drawn
+  from both readings, and write "see question" in that field of the part.
+- If they only disagree on material or joinery, don't ask: pick the simpler buildable stock and joinery yourself.
 - If one reader lists a part the other missed, keep it only if its evidence points to something specific in a photo; otherwise ask.
-- Keep every "unknown" from either reader as a question, merging duplicates.
-- Merge upgrades. Remove any upgrade that is actually visible in the photos according to either reader.
-- Never resolve a disagreement by guessing. Questions are cheap; a wrong plan wastes lumber.`
+- Keep an "unknown" from either reader only if it passes both tests above. Merge duplicates. Drop the rest.
+- At most 4 questions, most important first.
+- Merge upgrades. Remove any upgrade that is actually visible in the photos according to either reader.`
 
 // ---------- Tool schemas (forced structured output) ----------
 
@@ -180,10 +204,15 @@ function normPart(p: any): PartReading | undefined {
   }
 }
 
+/** Questions about things a home builder can't see or doesn't need: factory materials, finishes, hidden factory joinery */
+export const UNHELPFUL_QUESTION = /veneer|solid wood or|solid or|mdf|particle ?board|engineered|laminate|fiberboard|finish|stain|lacquer|paint(?:ed)? |brand|manufactur|factory|hardware brand|what (?:species|type of wood)/i
+export const NOT_SURE = 'Not sure, pick the simplest'
+
 function normQuestion(q: any) {
   const question = str(q?.question, 200)
-  const options = [...new Set(arr(q?.options).map(o => str(o, 80)).filter(Boolean))].slice(0, 4)
-  if (!question || options.length < 2) return undefined
+  const options = [...new Set(arr(q?.options).map(o => str(o, 80)).filter(Boolean))].filter(o => !/not sure|don'?t know|unsure/i.test(o)).slice(0, 3)
+  if (!question || options.length < 2 || UNHELPFUL_QUESTION.test(question)) return undefined
+  options.push(NOT_SURE)
   return { question, options, why: str(q?.why, 240), part: str(q?.part, 80) || undefined }
 }
 
@@ -212,7 +241,7 @@ export function normalizeCombined(input: any) {
   const questions: OpenQuestion[] = []
   for (const q of arr(input?.questions) as any[]) {
     const n = normQuestion(q)
-    if (!n || questions.length >= 12) continue
+    if (!n || questions.length >= 4) continue
     questions.push({ ...n, id: `q${questions.length + 1}`, kind: q?.kind === 'readers-disagree' ? 'readers-disagree' : 'not-visible' })
   }
   const { unknowns: _drop, ...rest } = base

@@ -107,3 +107,38 @@ describe('store measurements reach the readers', () => {
     expect(text).toContain('do not invent others')
   })
 })
+
+import { NOT_SURE } from '../server/utils/photoReader'
+
+describe('questions a home builder can actually answer', () => {
+  const combined = normalizeCombined({
+    item: 'sideboard', style: '', parts: [], upgrades: [], sizingObjects: [],
+    questions: [
+      { question: 'Is the top solid walnut or walnut veneer over MDF?', options: ['Solid', 'Veneer'], why: 'x', kind: 'not-visible' },
+      { question: 'What finish is used?', options: ['Oil', 'Lacquer'], why: 'x', kind: 'not-visible' },
+      { question: 'Are the legs solid posts or L-shaped from two boards?', options: ['Solid posts', 'L-shaped', "Don't know"], why: 'Changes the leg cut list', kind: 'readers-disagree' },
+      { question: 'Is there a lower shelf?', options: ['Yes', 'No'], why: 'Adds a shelf and two rails', kind: 'not-visible' },
+      { question: 'Are the slats spaced?', options: ['Tight', '1/4 in gaps'], why: 'Changes slat count', kind: 'readers-disagree' },
+      { question: 'Does the top overhang the legs?', options: ['Yes, about 1 in', 'Flush'], why: 'Changes top length', kind: 'not-visible' },
+      { question: 'Is the back closed in?', options: ['Boards', 'Open'], why: 'Adds back boards', kind: 'not-visible' }
+    ]
+  })
+  it('drops factory-material and finish questions', () => {
+    expect(combined.questions.some(q => /veneer|finish/i.test(q.question))).toBe(false)
+  })
+  it('keeps at most 4, in order', () => {
+    expect(combined.questions.map(q => q.question)).toEqual([
+      'Are the legs solid posts or L-shaped from two boards?', 'Is there a lower shelf?', 'Are the slats spaced?', 'Does the top overhang the legs?'
+    ])
+  })
+  it('always offers "Not sure" once, as the last answer', () => {
+    for (const q of combined.questions) expect(q.options.at(-1)).toBe(NOT_SURE)
+    expect(combined.questions[0]!.options).toEqual(['Solid posts', 'L-shaped', NOT_SURE])
+  })
+  it('tells both readers to plan with home-center stock', async () => {
+    const c = fakeClient(cartReading)
+    await readPhotos(c, 'm', [img('one')], {}, 'a')
+    expect(c.calls[0].system).toMatch(/home center/)
+    expect(c.calls[0].system).toMatch(/Never ask about veneer/)
+  })
+})

@@ -16,7 +16,7 @@ const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} $
     <h2 id="check-title" class="stamp text-[28px]">What the photos show</h2>
     <p class="mt-1 text-graphite text-[15px]">
       {{ check.item }}<template v-if="check.style">, {{ check.style }}</template>.
-      Read twice, independently, from {{ check.photoCount }} photo{{ check.photoCount > 1 ? 's' : '' }}.
+      Read twice, independently, from {{ check.photoCount }} photo{{ check.photoCount > 1 ? 's' : '' }}, and planned with lumber and plywood you can buy at a home center.
     </p>
 
     <!-- Credit the creator when the photos look like published plans -->
@@ -29,14 +29,13 @@ const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} $
       <h3 class="text-[18px] font-semibold">
         {{ open ? `${open} question${open > 1 ? 's' : ''} before we draw it` : 'All questions answered' }}
       </h3>
-      <p class="text-[14px] text-graphite">We ask instead of guessing. A wrong guess wastes lumber.</p>
+      <p class="text-[14px] text-graphite">Only things that change your cut list. Answer from the photo, or pick "Not sure" and we'll use the simplest way to build it.</p>
       <ol class="mt-4 grid gap-4">
         <li v-for="q in check.questions" :key="q.id" class="rounded-[16px] border-[1.5px] p-4" :class="answers[q.id] ? 'border-rule bg-sheet' : 'border-blueprint-300 bg-blueprint-50 dark:border-blueprint-700 dark:bg-blueprint-950'">
           <fieldset>
             <legend class="font-semibold text-[16px]">{{ q.question }}</legend>
             <p class="mt-1 text-[14px] text-graphite">
-              <span class="font-medium">{{ q.kind === 'readers-disagree' ? 'The two readings disagreed.' : 'Not visible in the photos.' }}</span>
-              {{ q.why }}
+              <span class="font-medium">What it changes:</span> {{ q.why }}
             </p>
             <div class="mt-3 flex flex-wrap gap-2">
               <UButton
@@ -62,7 +61,7 @@ const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} $
       <li v-for="p in check.parts" :key="p.name" class="rounded-[14px] border-[1.5px] border-rule p-4">
         <p class="flex justify-between gap-3 font-medium"><span>{{ p.name }}</span><span class="tabular-nums text-graphite">× {{ p.count }}</span></p>
         <p class="mt-1">{{ p.shape }}</p>
-        <p class="mt-1 text-[14px] text-graphite">{{ p.material }}<template v-if="p.joinery && p.joinery !== 'not visible'">, joined with {{ p.joinery }}</template><template v-if="photoList(p.photos)">. {{ photoList(p.photos) }}</template></p>
+        <p class="mt-1 text-[14px] text-graphite">Build from {{ p.material }}<template v-if="p.joinery && p.joinery !== 'not visible'">, joined with {{ p.joinery }}</template><template v-if="photoList(p.photos)">. {{ photoList(p.photos) }}</template></p>
         <p v-if="p.confidence === 'low'" class="mt-1 text-[14px] text-pencil">Hard to see; double-check this part</p>
       </li>
       <li v-if="!check.parts.length" class="text-graphite">The readings didn't agree on any part yet. Answer the questions above.</li>
@@ -70,7 +69,7 @@ const photoList = (n: number[]) => n.length ? `Photo${n.length > 1 ? 's' : ''} $
     <div class="mt-3 hidden overflow-x-auto rounded-[16px] border-[1.5px] border-rule sm:block">
       <table class="w-full text-left text-[15px]">
         <thead class="bg-sheet text-[13.5px] text-graphite">
-          <tr><th class="p-3 font-medium">Part</th><th class="p-3 font-medium">Qty</th><th class="p-3 font-medium">Shape and build</th><th class="p-3 font-medium">Material</th></tr>
+          <tr><th class="p-3 font-medium">Part</th><th class="p-3 font-medium">Qty</th><th class="p-3 font-medium">Shape and build</th><th class="p-3 font-medium">Build from</th></tr>
         </thead>
         <tbody>
           <tr v-for="p in check.parts" :key="p.name" class="border-t border-rule align-top">

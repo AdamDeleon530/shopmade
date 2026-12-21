@@ -129,7 +129,7 @@ export function finishReading(input: any, image: string): DiagramReading {
         id: `d${questions.length + 1}`,
         piece: p.name,
         question: `On the ${p.name.toLowerCase()} drawing, what does the ${fmt(m.inches)}" line measure?`,
-        options: m.alternatives,
+        options: [...m.alternatives.slice(0, 3), 'Not sure, use the most likely'],
         why: 'The drawing could mean either. Check the store photo, or measure the real piece if you can.'
       })
     }

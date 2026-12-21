@@ -51,7 +51,7 @@ describe('finishReading', () => {
       'On the dining table drawing, what does the 30.7" line measure?',
       'On the dining table drawing, what does the 25.7" line measure?'
     ])
-    expect(r.questions[0]!.options).toHaveLength(2)
+    expect(r.questions[0]!.options).toEqual(['Depth of the leg base at the floor', 'Depth of the top at its edge', 'Not sure, use the most likely'])
     expect(r.questions[0]!.piece).toBe('Dining table')
   })
   it('returns nothing for a photo that is not a drawing', () => {
