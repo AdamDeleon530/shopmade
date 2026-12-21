@@ -1,6 +1,7 @@
 import type { Product } from '../../shared/types/product'
-import { isPrivateHost, storeName } from '../../shared/utils/targetUrl'
+import { storeName } from '../../shared/utils/targetUrl'
 import { looksLikeChallenge, parseListing } from './listing'
+import { resolvesPublic } from './safeFetch'
 
 const UA = (contact: string) => `ShopmadeBot/0.1 (+${contact})`
 
@@ -15,7 +16,7 @@ export async function fetchListing(url: string, contact: string): Promise<Produc
   })
 
   const u = new URL(url)
-  if (isPrivateHost(u.hostname)) return empty('network')
+  if (!(await resolvesPublic(u.hostname))) return empty('network')
   if (!(await robotsAllows(u, contact))) return empty('robots')
 
   let res: Response
@@ -28,7 +29,7 @@ export async function fetchListing(url: string, contact: string): Promise<Produc
   } catch {
     return empty('network')
   }
-  if (isPrivateHost(new URL(res.url || url).hostname)) return empty('network')
+  if (!(await resolvesPublic(new URL(res.url || url).hostname))) return empty('network')
   if (!res.ok) return empty(res.status === 403 || res.status === 429 ? 'challenge' : 'http', res.status)
 
   const html = (await res.text()).slice(0, 3_000_000)

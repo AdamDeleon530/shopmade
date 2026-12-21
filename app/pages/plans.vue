@@ -4,7 +4,8 @@ useSeoMeta({ title: 'My plans', robots: 'noindex' })
 
 const { data: plans, status, error, refresh } = await useFetch('/api/plans', { key: 'my-plans' })
 const date = (d: string | Date) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d))
-const statusLabel = { draft: 'Size set', checking: 'Checking photos', ready: 'Ready to build' } as const
+const statusLabel = { draft: 'Size set', checking: 'Questions to answer', ready: 'Photos checked' } as const
+const planLink = (p: { sourceUrl: string, checkId: string | null }) => p.sourceUrl.startsWith('upload:') ? `/photo?check=${p.checkId}` : `/${p.sourceUrl}`
 </script>
 
 <template>
@@ -32,7 +33,7 @@ const statusLabel = { draft: 'Size set', checking: 'Checking photos', ready: 'Re
 
       <ul v-else class="mt-8 grid gap-3">
         <li v-for="p in plans" :key="p.id">
-          <NuxtLink :to="`/${p.sourceUrl}`" class="group grid gap-1 rounded-[16px] border-[1.5px] border-rule bg-sheet p-5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-6 focus-visible:outline-3 focus-visible:outline-primary/40">
+          <NuxtLink :to="planLink(p)" class="group grid gap-1 rounded-[16px] border-[1.5px] border-rule bg-sheet p-5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-6 focus-visible:outline-3 focus-visible:outline-primary/40">
             <span>
               <span class="block font-semibold text-[17px] group-hover:underline">{{ p.title }}</span>
               <span class="text-[14px] text-graphite">{{ p.store }} · saved {{ date(p.updatedAt) }}</span>

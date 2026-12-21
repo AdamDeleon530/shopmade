@@ -15,8 +15,14 @@ export default defineNuxtConfig({
     }
   },
   ui: { colorMode: true },
+  // Two photo readings plus a comparison can take ~40 s
+  nitro: { vercel: { functions: { maxDuration: 120 } } },
   runtimeConfig: {
     anthropicApiKey: '',
+    // Model for the photo readers; override with NUXT_PHOTO_MODEL
+    photoModel: 'claude-sonnet-5-5',
+    // Photo checks per user per 24 hours (each check is three model calls)
+    photoChecksPerDay: 20,
     // Postgres (Neon on Vercel). Falls back to DATABASE_URL at runtime (see server/utils/db.ts).
     databaseUrl: '',
     // Contact info sent in the User-Agent when reading store pages.

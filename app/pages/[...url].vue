@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Product } from '#shared/types/product'
 import type { ReadingStep as Step } from '#shared/types/steps'
+import type { PhotoAnswers, PhotoCheck } from '#shared/types/photoCheck'
 
 const route = useRoute()
 const host = useRequestURL().hostname
@@ -18,6 +19,13 @@ const { data: product, status, error, refresh } = await useFetch<Product>('/api/
 const askSize = reactive({ width: undefined as number | undefined, depth: undefined as number | undefined, height: undefined as number | undefined })
 const hasDims = computed(() => !!product.value?.dims)
 const userDimsDone = computed(() => !!(askSize.width && askSize.depth && askSize.height))
+
+// Photo check (signed-in; needs the size first)
+const check = ref<PhotoCheck>()
+const answers = ref<PhotoAnswers>({})
+const checking = ref(false)
+const checkError = ref('')
+const openQuestions = computed(() => check.value?.questions.filter(q => !answers.value[q.id]).length ?? 0)
 
 const steps = computed<Step[]>(() => {
   if (status.value === 'pending') {
@@ -44,7 +52,13 @@ const steps = computed<Step[]>(() => {
       : userDimsDone.value
         ? { label: 'Size from you', state: 'done' }
         : { label: 'We need the size', state: 'problem', detail: 'This page doesn\'t list dimensions.' },
-    { label: 'Checking each part against the photos', state: 'later', detail: 'Arrives in week 3' },
+    checking.value
+      ? { label: 'Two readers checking the photos', state: 'now', detail: 'Each reads them on its own, then we compare. About 30 seconds.' }
+      : checkError.value
+        ? { label: 'Photo check didn\'t finish', state: 'problem', detail: checkError.value }
+        : check.value
+          ? { label: 'Photos checked', state: openQuestions.value ? 'problem' : 'done', detail: openQuestions.value ? `${openQuestions.value} question${openQuestions.value > 1 ? 's' : ''} for you below` : `${check.value.parts.length} parts agreed` }
+          : { label: 'Check each part against the photos', state: 'todo' },
     { label: 'Drawing your blueprints', state: 'later', detail: 'Arrives in week 5' }
   ]
 })
@@ -65,12 +79,27 @@ const { loggedIn } = useUserSession()
 const toast = useToast()
 const saving = ref(false)
 const savedId = ref<string>()
-const canSave = computed(() => !!product.value && !product.value.blocked && (hasDims.value || userDimsDone.value))
+const sizeKnown = computed(() => hasDims.value || userDimsDone.value)
+const canSave = computed(() => !!product.value && !product.value.blocked && sizeKnown.value)
+
+async function runCheck() {
+  if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
+  checking.value = true
+  checkError.value = ''
+  try {
+    check.value = await $fetch<PhotoCheck>('/api/photo-check', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize } }, timeout: 125_000 })
+    answers.value = {}
+  } catch (e: any) {
+    checkError.value = e?.data?.statusMessage || e?.statusMessage || 'Try again in a minute.'
+  } finally {
+    checking.value = false
+  }
+}
 async function savePlan() {
   if (!loggedIn.value) return navigateTo(`/sign-in?redirect=${encodeURIComponent(route.fullPath)}`)
   saving.value = true
   try {
-    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize } } })
+    const res = await $fetch<{ id: string }>('/api/plans', { method: 'POST', body: { url: target.value, size: hasDims.value ? undefined : { ...askSize }, checkId: check.value?.id, answers: answers.value } })
     savedId.value = res.id
     toast.add({ title: 'Plan saved', description: 'Find it any time under My plans.', actions: [{ label: 'My plans', to: '/plans' }] })
   } catch (e: any) {
@@ -156,9 +185,9 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           <!-- Blocked: other ways in -->
           <div v-if="product?.blocked" class="mt-6 grid gap-3 max-w-[520px]">
             <p class="text-graphite">{{ blockedDetail(product) }} You can still get a plan:</p>
-            <UButton size="xl" disabled class="min-h-12 justify-center">Upload screenshots of the page</UButton>
+            <UButton size="xl" :to="`/photo?from=${encodeURIComponent(target ?? '')}`" class="min-h-12 justify-center">Upload screenshots of the page</UButton>
             <UButton size="lg" variant="outline" color="neutral" disabled class="min-h-11 justify-center">Use the Shopmade browser button</UButton>
-            <p class="text-[13.5px] text-graphite">Screenshots and the browser button arrive in weeks 3 and 7.</p>
+            <p class="text-[13.5px] text-graphite">The browser button arrives in week 7.</p>
           </div>
 
           <ul v-if="product?.photos.length" class="mt-8 flex gap-3 overflow-x-auto pb-2" aria-label="Store photos">
@@ -169,6 +198,8 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
             </li>
           </ul>
           <p v-if="product?.photos.length" class="mt-1 text-[13px] text-graphite">Photos belong to {{ product.store }}; they link back to the product page.</p>
+
+          <PhotoCheckPanel v-if="check" v-model:answers="answers" :check="check" />
         </section>
 
         <!-- Right: progress -->
@@ -177,13 +208,21 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           <div class="mt-5" aria-live="polite">
             <ReadingSteps :steps="steps" />
           </div>
-          <div v-if="product && !product.blocked" class="mt-6 border-t-[1.5px] border-rule pt-5">
-            <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="savePlan">
+          <div v-if="product && !product.blocked" class="mt-6 border-t-[1.5px] border-rule pt-5 grid gap-3">
+            <UButton
+              v-if="!check" size="xl" block class="min-h-12 justify-center"
+              :loading="checking" :disabled="!sizeKnown || !product.photos.length" @click="runCheck"
+            >
+              Check the photos
+            </UButton>
+            <UButton size="xl" block :variant="check ? 'solid' : 'outline'" :color="check ? 'primary' : 'neutral'" class="min-h-12 justify-center" :loading="saving" :disabled="!canSave" @click="savePlan">
               {{ savedId ? 'Saved. Update plan' : 'Save plan' }}
             </UButton>
-            <p class="mt-2 text-[13.5px] text-graphite">
+            <p class="text-[13.5px] text-graphite">
               <template v-if="!canSave">Add the size first so the plan is built to the right measurements.</template>
-              <template v-else-if="!loggedIn">You'll sign in with Google first. It takes one tap.</template>
+              <template v-else-if="!product.photos.length">This listing has no photos we can read. <NuxtLink :to="`/photo?from=${encodeURIComponent(target ?? '')}`" class="underline">Upload your own</NuxtLink>.</template>
+              <template v-else-if="!loggedIn">Checking photos and saving need a free account. You'll sign in with Google first.</template>
+              <template v-else-if="check && openQuestions">Answer the questions, then save. You can also save now and answer later.</template>
               <template v-else>Saved plans update as each step finishes.</template>
             </p>
           </div>

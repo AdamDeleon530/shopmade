@@ -52,10 +52,10 @@ useSeoMeta({
           <UButton type="submit" size="xl" block :loading="sending" class="min-h-12 justify-center text-base">
             Get build plans
           </UButton>
-          <UButton size="lg" variant="outline" color="neutral" block disabled class="min-h-11 justify-center">
+          <UButton to="/photo" size="lg" variant="outline" color="neutral" block class="min-h-11 justify-center">
             Upload a photo instead
           </UButton>
-          <p class="text-[13.5px] text-graphite -mt-1">Photo uploads arrive with photo analysis in week 3.</p>
+          <p class="text-[13.5px] text-graphite -mt-1">Saw it somewhere without a link? Snap a photo.</p>
         </form>
       </section>
 
