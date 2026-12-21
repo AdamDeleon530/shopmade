@@ -57,5 +57,7 @@ export interface Product {
   /** What those drawings say (attached when a plan is saved) */
   drawings?: import('./diagram').DiagramReading[]
   /** Set when the store refused the server read; the app then offers screenshots or the extension */
-  blocked?: { reason: 'robots' | 'http' | 'challenge' | 'network'; status?: number }
+  blocked?: { reason: 'robots' | 'http' | 'challenge' | 'network' | 'empty'; status?: number }
+  /** The page isn't a single product (category page, article, plans blog) */
+  notProduct?: boolean
 }

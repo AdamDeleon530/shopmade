@@ -12,10 +12,28 @@ const SECTION = /spec|dimension|measure|detail|size|feature|overview|product[-_ 
 const NOT_THE_PIECE = /package|packag|box|carton|shipping|ship |shipment|parcel|freight/i
 const WEIGHT = /weight|lbs?\b|pounds?|\bkg\b|kilogram|capacity|load/i
 const MEASURE_WORD = /dimension|width|wide|depth|deep|height|high|tall|length|long|thick|diameter|clearance|seat|arm|leg|top|shelf|drawer|opening|overhang|apron|backrest|interior|inside|cushion|base|frame/i
-const OVERALL = /^(?:overall|product|item|assembled|outside|exterior)?\s*(?:dimensions?|size|measurements?)(?:\s*\(.*\))?$|overall|assembled (?:dimensions|size)/i
+const OVERALL = /^(?:overall|product|item|assembled|outside|exterior|general)?\s*(?:dimensions?|size|measurements?)(?:\s*\((?:overall|assembled|in\.?|inches|cm)\))?$|overall|assembled (?:dimensions|size)/i
+/** Parts of the piece, never its overall size */
+const INSIDE = /interior|inside|drawer|cabinet|compartment|opening|clearance|shelf|seat|cushion|arm|back(?:rest)?|leg|top thickness|storage/i
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim()
 const norm = (s: string) => clean(s).toLowerCase()
+
+/** True when an element sits under a Packaging / Shipping / Box heading. */
+function inPackageSection(el: HTMLElement): boolean {
+  let node: HTMLElement | null = el
+  for (let i = 0; node && i < 6; i++, node = node.parentNode) {
+    const own = node.querySelector('h1, h2, h3, h4, h5, h6, summary, button, strong')?.text.trim() ?? ''
+    if (own && own.length < 50 && NOT_THE_PIECE.test(own)) return true
+    let prev = node.previousElementSibling
+    for (let j = 0; prev && j < 2; j++, prev = prev.previousElementSibling) {
+      const t = prev.text.trim()
+      if (t.length < 50 && NOT_THE_PIECE.test(t)) return true
+      if (t.length < 50 && /^(?:measurements?|dimensions?|product (?:size|dimensions)|specifications?|details?)$/i.test(t)) return false
+    }
+  }
+  return false
+}
 
 /** Every label/value pair we can find, most trustworthy sources first, de-duplicated by label. */
 export function extractSpecRows(root: HTMLElement, ld?: any, visible: HTMLElement = root): SpecRow[] {
@@ -38,15 +56,27 @@ export function extractSpecRows(root: HTMLElement, ld?: any, visible: HTMLElemen
   // 2. Tables: <th>label</th><td>value</td> or two <td>s
   for (const tr of visible.querySelectorAll('table tr')) {
     const cells = tr.querySelectorAll('th, td')
-    if (cells.length === 2) add(cells[0]!.text, cells[1]!.text)
+    if (cells.length === 2 && !inPackageSection(tr)) add(cells[0]!.text, cells[1]!.text)
   }
 
   // 3. Definition lists
   for (const dl of visible.querySelectorAll('dl')) {
+    if (inPackageSection(dl)) continue
     const kids = dl.querySelectorAll('dt, dd')
     for (let i = 0; i < kids.length - 1; i++) {
       if (kids[i]!.rawTagName.toLowerCase() === 'dt' && kids[i + 1]!.rawTagName.toLowerCase() === 'dd') add(kids[i]!.text, kids[i + 1]!.text)
     }
+  }
+
+  // 3b. Label and value in sibling boxes with no colon: <div><span>General Dimensions</span></div><div>30"H x 71"W x 18"D</div>
+  for (const el of visible.querySelectorAll('div, li, section')) {
+    const kids = el.childNodes.filter(n => n.nodeType === 1) as HTMLElement[]
+    if (kids.length !== 2) continue
+    const label = kids[0]!.text.replace(/\s+/g, ' ').trim()
+    if (!label || label.length > 40 || /\d/.test(label) || !(MEASURE_WORD.test(label) || /^(?:materials?|wood (?:type|species)|finish)$/i.test(label))) continue
+    const value = (kids[1]!.structuredText.split('\n').find(l => l.trim()) ?? '').trim()
+    // The value is a plain value, not another "Label: value" line, and never a box or shipping size
+    if (value && value.length <= 80 && !value.includes(':') && !NOT_THE_PIECE.test(value) && (/\d/.test(value) || /material/i.test(label)) && !inPackageSection(el)) add(label, value)
   }
 
   // 4. "Label: value" lines inside specification / dimension / details sections (accordions, bullet lists)
@@ -55,10 +85,17 @@ export function extractSpecRows(root: HTMLElement, ld?: any, visible: HTMLElemen
     const heading = el.querySelector('h1, h2, h3, h4, h5, summary, button')?.text ?? ''
     if (!SECTION.test(id) && !SECTION.test(heading)) continue
     const t = el.structuredText
-    if (t.length > 6000) continue
+    if (t.length > 6000 || inPackageSection(el)) continue
+    let skipping = false
     for (const line of t.split('\n')) {
       const m = /^\s*([A-Za-z][^:]{1,60}):\s*(.+)$/.exec(line)
-      if (m) add(m[1], m[2])
+      if (!m) {
+        // A short heading line inside the section: "Packaging" starts a run we skip, anything else ends it
+        const h = line.trim()
+        if (h && h.length <= 40 && !/\d/.test(h)) skipping = NOT_THE_PIECE.test(h)
+        continue
+      }
+      if (!skipping) add(m[1], m[2])
     }
   }
 
@@ -113,17 +150,21 @@ export function measurementsFrom(rows: SpecRow[]): { measurements: Measurement[]
   const measurements: Measurement[] = []
   let overall: ProductDimensions | undefined
   const sep: Partial<Record<'width' | 'depth' | 'height', number>> = {}
+  const unlabeled: Array<{ dims: ProductDimensions, volume: number }> = []
+  let firstKeyLabel: string | undefined
 
   for (const r of rows) {
     const both = `${r.label} ${r.value}`
-    if (NOT_THE_PIECE.test(r.label) || (WEIGHT.test(r.label) && !MEASURE_WORD.test(r.label))) continue
+    if (NOT_THE_PIECE.test(r.label) || NOT_THE_PIECE.test(r.value) || (WEIGHT.test(r.label) && !MEASURE_WORD.test(r.label))) continue
     if (!MEASURE_WORD.test(r.label) && !/\d\s*(?:"|in\b|inch|cm|mm)/i.test(r.value)) continue
 
     // A full W x D x H in one row
     const triple = parseDimensions(r.value) ?? (labelUnit(r.label) ? parseDimensions(`${r.value} ${labelUnit(r.label)}`) : undefined)
     if (triple && [triple.width, triple.depth, triple.height].filter(Boolean).length >= 2) {
       measurements.push({ label: r.label, text: r.value })
-      if (!overall && OVERALL.test(r.label.trim())) overall = { ...triple, raw: `${r.label}: ${r.value}` }
+      const full = triple.width && triple.depth && triple.height
+      if (!overall && full && OVERALL.test(r.label.trim()) && !INSIDE.test(r.label)) overall = { ...triple, raw: `${r.label}: ${r.value}` }
+      else if (full && !INSIDE.test(r.label)) unlabeled.push({ dims: { ...triple, raw: `${r.label}: ${r.value}` }, volume: triple.width!.value * triple.depth!.value * triple.height!.value })
       continue
     }
     const inches = singleInches(r.value, labelUnit(r.label))
@@ -132,10 +173,19 @@ export function measurementsFrom(rows: SpecRow[]): { measurements: Measurement[]
 
     // Separate overall rows: "Width: 84 in", "Overall Depth: 40 in"
     const l = norm(r.label).replace(/\(.*\)/, '').trim()
-    const plain = /^(?:overall |product |item |assembled )?(width|depth|height)$/.exec(l)
-    if (plain) sep[plain[1] as 'width' | 'depth' | 'height'] ??= inches
-    else if (/^(?:overall |product )?length$/.test(l)) sep.width ??= inches
+    // "Width", "Overall Depth", and for sets the main piece: "Table width", "Table min. length"
+    const plain = /^(?:overall |product |item |assembled |table |desk |bench |cabinet |bookcase |dresser |sideboard |console )?(?:min\.? )?(width|depth|height|length)$/.exec(l)
+    if (plain && !/max\.?/.test(l)) {
+      const key = plain[1] === 'length' ? 'width' : plain[1] as 'width' | 'depth' | 'height'
+      // With both length and width rows, width means front to back
+      if (plain[1] === 'width' && sep.width != null && /length/.test(firstKeyLabel ?? '')) sep.depth ??= inches
+      else if (sep[key] == null) { sep[key] = inches; if (key === 'width') firstKeyLabel = l }
+      else if (plain[1] === 'width' && sep.depth == null) sep.depth = inches
+    }
   }
+
+  // No row says "overall": the biggest full size on the page is the piece (parts are always smaller)
+  if (!overall && unlabeled.length) overall = unlabeled.sort((a, b) => b.volume - a.volume)[0]!.dims
 
   // A plan needs all three; two separate rows aren't enough
   if (!overall && sep.width && sep.depth && sep.height) {
@@ -151,5 +201,5 @@ export function measurementsFrom(rows: SpecRow[]): { measurements: Measurement[]
 
 /** Lines of page text that mention sizes, without box or shipping sizes. */
 export function pieceLinesOnly(text: string): string {
-  return text.split('\n').filter(l => !NOT_THE_PIECE.test(l)).join('\n')
+  return text.split('\n').filter(l => !NOT_THE_PIECE.test(l) && !/interior|inside|drawer|cabinet|compartment|opening/i.test(l)).join('\n')
 }

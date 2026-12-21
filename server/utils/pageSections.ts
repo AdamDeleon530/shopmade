@@ -13,6 +13,8 @@ import { uniqueImages } from './listing'
 const HEADING = /^(?:description|details?|product details|overview|features?|specifications?|specs|dimensions?(?:\s*(?:&|and)\s*materials?)?|measurements?|size|materials?(?:\s*(?:&|and)\s*(?:care|finish))?|construction|assembly(?:\s*(?:&|and)\s*care)?|care|shipping(?:\s*(?:&|and)\s*returns)?|warranty)$/i
 const MATERIAL_HEADING = /material|construction/i
 const NOT_A_MATERIAL = /\d|:|care|clean|wipe|assembly|ship|return|warranty|do not|avoid|\bwith\b.{20,}/i
+/** A list item must name an actual material, so menus ("Leather Seating", "Collections") never count */
+export const MATERIAL_WORD = /\b(?:wood|woods|oak|pine|walnut|maple|cherry|ash|birch|beech|teak|acacia|mango|rubberwood|poplar|cedar|bamboo|spruce|eucalyptus|hardwood|softwood|plywood|veneer|mdf|particleboard|particle board|fiberboard|engineered|lumber|board|metal|steel|iron|aluminum|aluminium|brass|bronze|copper|chrome|glass|marble|stone|granite|quartz|concrete|ceramic|rattan|cane|wicker|jute|seagrass|rope|leather|fabric|linen|cotton|wool|polyester|velvet|boucle|upholstery|foam|plastic|acrylic|resin|laminate|lacquer|paint|stain)\b/i
 
 /** Lines grouped under the section heading they sit beneath. */
 export function sectionsFromText(text: string): Array<{ heading: string, lines: string[] }> {
@@ -38,7 +40,7 @@ export function materialsFromSections(sections: Array<{ heading: string, lines: 
     if (!MATERIAL_HEADING.test(s.heading)) continue
     for (const l of s.lines) {
       const item = l.replace(/^[•\-–*·]\s*/, '').trim()
-      if (item.length >= 2 && item.length <= 40 && !NOT_A_MATERIAL.test(item)) found.push(item)
+      if (item.length >= 2 && item.length <= 40 && !NOT_A_MATERIAL.test(item) && MATERIAL_WORD.test(item)) found.push(item)
       else if (found.length) break // the list ended
     }
   }

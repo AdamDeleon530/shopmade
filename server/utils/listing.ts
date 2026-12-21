@@ -3,7 +3,7 @@ import type { Product, ProductDimensions } from '../../shared/types/product'
 import { parseDimensions, toInches } from '../../shared/utils/parseDimensions'
 import { storeName } from '../../shared/utils/targetUrl'
 import { extractSpecRows, measurementsFrom, pieceLinesOnly } from './specs'
-import { findDiagrams, materialsFromSections, measurementPhrases, mergeMeasurements, metaDescriptions, sectionsFromText } from './pageSections'
+import { MATERIAL_WORD, findDiagrams, materialsFromSections, measurementPhrases, mergeMeasurements, metaDescriptions, sectionsFromText } from './pageSections'
 
 /**
  * Read a product page in order of trust:
@@ -17,7 +17,8 @@ export function parseListing(html: string, url: string): Product {
   // A copy with only what a shopper can read: no scripts, styles, icons or templates.
   // (Icon code like <svg width="22" height="15"> must never look like a furniture size.)
   const visible = parse(html, { comment: false })
-  for (const el of visible.querySelectorAll('script, style, noscript, svg, template, iframe, head')) el.remove()
+  // Menus, site headers and footers are never product information ("Leather Seating" in a nav menu isn't a material)
+  for (const el of visible.querySelectorAll('script, style, noscript, svg, template, iframe, head, nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]')) el.remove()
   const product: Product = { url, store: storeName(url), title: '', photos: [], materials: [], sources: [] }
 
   const ld = findJsonLdProduct(root)
@@ -87,17 +88,23 @@ export function parseListing(html: string, url: string): Product {
   if (diagrams.length) product.diagrams = diagrams
 
   if (!product.materials.length) {
-    const m = bodyText.match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,80})/i)
-    if (m) product.materials.push(m[1]!.trim())
+    const m = bodyText.match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,60})/i)
+    const value = m?.[1]?.trim()
+    // Short and actually naming a material ("Solid acacia wood"), not a sentence about the weather
+    if (value && value.split(/\s+/).length <= 8 && MATERIAL_WORD.test(value)) product.materials.push(value)
   }
 
   if (!product.title) product.title = root.querySelector('title')?.text.trim() ?? ''
   product.photos = uniqueImages(product.photos).slice(0, 12)
+  // Category pages, articles and plan blogs aren't one product: say so instead of guessing
+  const ogType = root.querySelector('meta[property="og:type"]')?.getAttribute('content') ?? ''
+  if (!ld && !product.price && !/product/i.test(ogType)) product.notProduct = true
   return product
 }
 
-/** True when the page is a bot wall, not a product page. */
+/** True when the page is a bot wall, not a product page. Real product pages often mention "captcha" in their scripts, so product data wins. */
 export function looksLikeChallenge(html: string): boolean {
+  if (/application\/ld\+json[^>]*>[^<]*"Product"/i.test(html) || /property=["']og:type["'][^>]*content=["']product/i.test(html)) return false
   return /captcha|are you a robot|access denied|px-captcha|cf-chl|challenge-platform|verify you are human/i.test(html.slice(0, 20000))
 }
 
@@ -109,7 +116,8 @@ export function uniqueImages(list: string[]): string[] {
   return list.filter((src) => {
     let name = src
     try { name = new URL(src).pathname.split('/').pop() ?? src } catch {}
-    name = name.toLowerCase()
+    // Shopify adds a random id to re-uploads: 41702-BD12-DIM_3b270815-d403-4dfe-bdb8-b7bf2be10079.jpg
+    name = name.toLowerCase().replace(/_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.\w+$)/, '')
     if (seen.has(name)) return false
     seen.add(name)
     return true

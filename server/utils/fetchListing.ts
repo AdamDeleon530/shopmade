@@ -38,6 +38,8 @@ export async function fetchListing(url: string, contact: string): Promise<Produc
   if (looksLikeChallenge(html)) return empty('challenge', res.status)
   const finalUrl = res.url || url
   const product = parseListing(html, finalUrl)
+  // A page with nothing on it (Article sends bots a blank 200) is a quiet block: offer screenshots
+  if (!product.title && !product.sources.length) return empty('empty', res.status)
 
   // Shopify stores publish clean product data (description, every image with alt text) at /products/<handle>.js
   const dataUrl = isShopify(html) ? shopifyProductUrl(finalUrl) : undefined

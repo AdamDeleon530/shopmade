@@ -123,7 +123,8 @@ function blockedDetail(p: Product) {
   switch (p.blocked?.reason) {
     case 'robots': return 'The store asks automated readers to skip this page, so we did.'
     case 'challenge': return 'The store showed a bot check instead of the product.'
-    case 'http': return `The store answered with error ${p.blocked.status ?? ''}.`.trim()
+    case 'empty': return 'The store sent back a blank page instead of the product.'
+    case 'http': return p.blocked.status === 404 ? 'That page no longer exists at the store. The product may have moved or sold out.' : `The store answered with error ${p.blocked.status ?? ''}.`.trim()
     default: return 'We couldn\'t reach the store.'
   }
 }
@@ -221,6 +222,10 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
               <strong class="mt-1 block text-[17px] font-semibold leading-snug text-graphite">Priced once your plan is drawn</strong>
             </div>
           </div>
+
+          <p v-if="product?.notProduct && !product.blocked" role="note" class="mt-6 max-w-[60ch] rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
+            This doesn't look like a single product. If it's a category page, open one product and paste that link. If it's someone's build plans, follow theirs; they did the work.
+          </p>
 
           <dl v-if="product && !product.blocked" class="mt-6 grid gap-3 text-[16px]">
             <div v-if="useDrawingSize && drawingDims" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">

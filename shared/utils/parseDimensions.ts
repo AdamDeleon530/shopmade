@@ -11,7 +11,8 @@ import type { ProductDimensions } from '../types/product'
  */
 export function parseDimensions(text: string): ProductDimensions | undefined {
   if (!text) return undefined
-  const t = text.replace(/[″”]/g, '"').replace(/[′’]/g, "'").replace(/×/g, 'x').replace(/\s+/g, ' ')
+  // Inch marks come as " ″ “ ” or two apostrophes ('') depending on the store
+  const t = text.replace(/''/g, '"').replace(/[″”“]/g, '"').replace(/[′’‘]/g, "'").replace(/×/g, 'x').replace(/\s+/g, ' ')
 
   // 1) Labeled values anywhere: "Width: 84 in", "W 84"", "84" W"
   const labeled = readLabeled(t)
@@ -26,7 +27,9 @@ export function parseDimensions(text: string): ProductDimensions | undefined {
   const unit = (m[7] || (t.slice(m.index! + m[0].length, m.index! + m[0].length + 6).match(/^\s*(in|cm|mm)/i)?.[1]) || 'in').toLowerCase()
   const vals = [m[1], m[3], m[5]].map(v => toInches(v!, unit))
   if (vals.some(v => v === undefined || v <= 0 || v > 400)) return undefined
-  const tags = [m[2], m[4], m[6]].map(x => x?.toUpperCase())
+  let tags = [m[2], m[4], m[6]].map(x => x?.toUpperCase())
+  // "20 L x 17.7 W x 24 H": with both L and W, L is the long side and W is front to back
+  if (tags.includes('L') && tags.includes('W') && !tags.includes('D')) tags = tags.map(g => (g === 'W' ? 'D' : g))
   const out: ProductDimensions = { raw: m[0].trim() }
   if (tags.every(Boolean)) {
     tags.forEach((g, i) => assign(out, g!, vals[i]!))

@@ -147,4 +147,4 @@ export function diagramFetchUrl(src: string): string {
 }
 
 /** Cache key: the image without its version query, so ?v=1 and ?v=2 share a reading. */
-export const diagramKey = (src: string) => src.split('?')[0]!.replace(/^http:/, 'https:')
+export const diagramKey = (src: string) => src.split('?')[0]!.replace(/^http:/, 'https:').replace(/_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.\w+$)/i, '')

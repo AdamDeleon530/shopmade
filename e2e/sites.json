@@ -1,21 +1,195 @@
 [
-  { "id": "nathan-james-set", "store": "Nathan James (Shopify)", "url": "https://nathanjames.com/products/natural-rattan-dining-table-set-8-chairs?variant=43470890074198", "why": "Size only in a dimension drawing; table + chairs set; leaf math", "expectDrawing": true, "expectPieces": ["table", "chair"] },
-  { "id": "ikea-vihals-set", "store": "IKEA", "url": "https://www.ikea.com/ca/en/p/vihals-vihals-table-and-4-chairs-white-green-tibbleby-grey-green-s69599505", "why": "Set; cm with inches in parentheses; min/max length", "expect": { "height": 29.5 } },
-  { "id": "ikea-hagernas-set", "store": "IKEA Greece", "url": "https://www.ikea.gr/en/products/hagernas-table-and-4-chairs/20575997", "why": "cm only; package dimensions listed right after the product size", "expect": { "width": 46.5, "depth": 29.125, "height": 29.5 }, "trap": "Package 124 x 77 x 16 cm" },
-  { "id": "westelm-midcentury", "store": "West Elm", "url": "https://www.westelm.com/products/mid-century-modern-extendable-dining-table-h10973/", "why": "Several sizes on one page; extendable", "mayBlock": true },
-  { "id": "crate-cavett-bench", "store": "Crate & Barrel", "url": "https://www.crateandbarrel.com/cavett-ash-wood-bench/s332417", "why": "Run-together text like 16\"Hheight46\"Wwidth21\"Ddepth", "expect": { "width": 46, "depth": 21, "height": 16 }, "mayBlock": true },
-  { "id": "crate-tate-bench", "store": "Crate & Barrel", "url": "https://www.crateandbarrel.com/tate-54-walnut-slatted-bench/s114584", "why": "Solid walnut slatted bench", "mayBlock": true },
-  { "id": "article-seno-71", "store": "Article", "url": "https://www.article.com/product/15171/seno-71-sideboard-walnut", "why": "Box dimensions next to the real size; cabinet interior sizes", "expect": { "width": 71, "depth": 18, "height": 30 }, "trap": "Box 76\"H x 30\"W x 23\"L" },
-  { "id": "article-seno-48", "store": "Article", "url": "https://www.article.com/product/15169/seno-48-sideboard-walnut", "why": "Interior dimensions and clearance", "expect": { "width": 48, "depth": 18, "height": 30 } },
-  { "id": "pb-farmhouse-console", "store": "Pottery Barn", "url": "https://www.potterybarn.com/products/farmhouse-console-table/", "why": "Williams-Sonoma platform; sizes in a separate tab", "mayBlock": true },
-  { "id": "burrow-prospect", "store": "Burrow", "url": "https://burrow.com/bedroom/nightstands/prospect-nightstand", "why": "L x W x H order (not W x D x H); drawer interior", "expect": { "width": 20, "depth": 17.7, "height": 24 } },
-  { "id": "burrow-heist", "store": "Burrow", "url": "https://burrow.com/products/heist-nightstand", "why": "Separate Overall Width / Depth rows" },
-  { "id": "wayfair-nightstand", "store": "Wayfair", "url": "https://www.wayfair.com/p/pdp/coffee-d-archie-bread-kitchen-16-loom-10-rectangular-w116529883.html", "why": "Overall Dimensions H x W x D; known bot wall", "expect": { "width": 26, "depth": 17.75, "height": 27.25 }, "mayBlock": true },
-  { "id": "wayfair-coffee-table", "store": "Wayfair", "url": "https://www.wayfair.com/furniture/pdp/-w116006354.html", "why": "Size only in the title", "mayBlock": true },
-  { "id": "target-portola", "store": "Target", "url": "https://target.com/p/57-portola-hills-5-shelf-horizontal-bookcase-threshold-designed-with-studio-mcgee/-/A-82643157", "why": "Dimensions (Overall) line; weight and capacity nearby", "expect": { "width": 60, "depth": 15, "height": 57 }, "mayBlock": true },
-  { "id": "target-jenson", "store": "Target", "url": "https://www.target.com/p/jenson-side-table-white-safavieh/-/A-90323152", "why": "Estimated ship dimensions next to the real size", "expect": { "width": 24, "depth": 18, "height": 26 }, "trap": "Ship 27 x 21 x 17", "mayBlock": true },
-  { "id": "target-carson", "store": "Target", "url": "https://www.target.com/p/72-carson-5-shelf-bookcase-walnut-brown-threshold-153/-/A-53513862", "why": "Height in the title only", "mayBlock": true },
-  { "id": "overstock-sorel", "store": "Overstock", "url": "https://www.overstock.com/Home-Garden/247-Shop-At-Home-Sorel-2-Drawer-Nightstand-with-USB-Ports/44053094/product.html", "why": "Size written as a sentence in a bullet list", "expect": { "width": 23.4, "depth": 15.6, "height": 24 }, "mayBlock": true },
-  { "id": "bestbuy-simpli", "store": "Best Buy", "url": "https://www.bestbuy.com/product/simpli-home-warm-shaker-solid-wood-24-inch-wide-transitional-nightstand-tobacco-brown/J7YCV54G6R/sku/11037913", "why": "D x W x H order", "expect": { "width": 24, "depth": 16, "height": 26 }, "mayBlock": true },
-  { "id": "ftbt-cooler-cart", "store": "Fix This Build That (plans site)", "url": "https://fixthisbuildthat.com/diy-patio-cooler-grill-cart-combo-plans/", "why": "Not a store: published plans; should credit the creator, not invent a size" }
+  {
+    "id": "nathan-james-set",
+    "store": "Nathan James (Shopify)",
+    "url": "https://nathanjames.com/products/natural-rattan-dining-table-set-8-chairs?variant=43470890074198",
+    "why": "Size only in a dimension drawing; table + chairs set; leaf math",
+    "expectDrawing": true,
+    "expectPieces": [
+      "table",
+      "chair"
+    ]
+  },
+  {
+    "id": "ikea-vihals-set",
+    "store": "IKEA",
+    "url": "https://www.ikea.com/ca/en/p/vihals-vihals-table-and-4-chairs-white-green-tibbleby-grey-green-s69599505",
+    "why": "Set; cm with inches in parentheses; min/max length",
+    "expect": {
+      "width": 47.25,
+      "depth": 29.125,
+      "height": 29.5
+    }
+  },
+  {
+    "id": "ikea-hagernas-set",
+    "store": "IKEA Greece",
+    "url": "https://www.ikea.gr/en/products/hagernas-table-and-4-chairs/20575997",
+    "why": "cm only; package dimensions listed right after the product size",
+    "expect": {
+      "width": 46.5,
+      "depth": 29.125,
+      "height": 29.5
+    },
+    "trap": "Package 124 x 77 x 16 cm",
+    "mayBlock": true
+  },
+  {
+    "id": "westelm-midcentury",
+    "store": "West Elm",
+    "url": "https://www.westelm.com/products/mid-century-modern-extendable-dining-table-h10973/",
+    "why": "Several sizes on one page; extendable",
+    "mayBlock": true
+  },
+  {
+    "id": "crate-cavett-bench",
+    "store": "Crate & Barrel",
+    "url": "https://www.crateandbarrel.com/cavett-ash-wood-bench/s332417",
+    "why": "Run-together text like 16\"Hheight46\"Wwidth21\"Ddepth",
+    "expect": {
+      "width": 46,
+      "depth": 21,
+      "height": 16
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "crate-tate-bench",
+    "store": "Crate & Barrel",
+    "url": "https://www.crateandbarrel.com/tate-54-walnut-slatted-bench/s114584",
+    "why": "Solid walnut slatted bench",
+    "mayBlock": true
+  },
+  {
+    "id": "article-seno-71",
+    "store": "Article",
+    "url": "https://www.article.com/product/15171/seno-71-sideboard-walnut",
+    "why": "Box dimensions next to the real size; cabinet interior sizes; sends bots a blank page (quiet block)",
+    "expect": {
+      "width": 71,
+      "depth": 18,
+      "height": 30
+    },
+    "trap": "Box 76\"H x 30\"W x 23\"L",
+    "mayBlock": true
+  },
+  {
+    "id": "article-seno-48",
+    "store": "Article",
+    "url": "https://www.article.com/product/15169/seno-48-sideboard-walnut",
+    "why": "Interior dimensions and clearance; sends bots a blank page (quiet block)",
+    "expect": {
+      "width": 48,
+      "depth": 18,
+      "height": 30
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "pb-farmhouse-console",
+    "store": "Pottery Barn",
+    "url": "https://www.potterybarn.com/products/farmhouse-console-table/",
+    "why": "Williams-Sonoma platform; sizes in a separate tab",
+    "mayBlock": true
+  },
+  {
+    "id": "burrow-prospect",
+    "store": "Burrow",
+    "url": "https://burrow.com/bedroom/nightstands/prospect-nightstand",
+    "why": "L x W x H order (not W x D x H); drawer interior",
+    "expect": {
+      "width": 20,
+      "depth": 17.7,
+      "height": 24
+    }
+  },
+  {
+    "id": "burrow-heist",
+    "store": "Burrow",
+    "url": "https://burrow.com/products/heist-nightstand",
+    "why": "Old product link now opens a category page",
+    "expectNotProduct": true
+  },
+  {
+    "id": "wayfair-nightstand",
+    "store": "Wayfair",
+    "url": "https://www.wayfair.com/p/pdp/coffee-d-archie-bread-kitchen-16-loom-10-rectangular-w116529883.html",
+    "why": "Overall Dimensions H x W x D; known bot wall; link now returns 404 (dead-link check)",
+    "expect": {
+      "width": 26,
+      "depth": 17.75,
+      "height": 27.25
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "wayfair-coffee-table",
+    "store": "Wayfair",
+    "url": "https://www.wayfair.com/furniture/pdp/-w116006354.html",
+    "why": "Size only in the title",
+    "mayBlock": true
+  },
+  {
+    "id": "target-portola",
+    "store": "Target",
+    "url": "https://target.com/p/57-portola-hills-5-shelf-horizontal-bookcase-threshold-designed-with-studio-mcgee/-/A-82643157",
+    "why": "Dimensions (Overall) line; weight and capacity nearby; link now returns 404 (dead-link check)",
+    "expect": {
+      "width": 60,
+      "depth": 15,
+      "height": 57
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "target-jenson",
+    "store": "Target",
+    "url": "https://www.target.com/p/jenson-side-table-white-safavieh/-/A-90323152",
+    "why": "Estimated ship dimensions next to the real size",
+    "expect": {
+      "width": 24,
+      "depth": 18,
+      "height": 26
+    },
+    "trap": "Ship 27 x 21 x 17",
+    "mayBlock": true
+  },
+  {
+    "id": "target-carson",
+    "store": "Target",
+    "url": "https://www.target.com/p/72-carson-5-shelf-bookcase-walnut-brown-threshold-153/-/A-53513862",
+    "why": "Height in the title only",
+    "mayBlock": true
+  },
+  {
+    "id": "overstock-sorel",
+    "store": "Overstock",
+    "url": "https://www.overstock.com/Home-Garden/247-Shop-At-Home-Sorel-2-Drawer-Nightstand-with-USB-Ports/44053094/product.html",
+    "why": "Size written as a sentence in a bullet list",
+    "expect": {
+      "width": 23.4,
+      "depth": 15.6,
+      "height": 24
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "bestbuy-simpli",
+    "store": "Best Buy",
+    "url": "https://www.bestbuy.com/product/simpli-home-warm-shaker-solid-wood-24-inch-wide-transitional-nightstand-tobacco-brown/J7YCV54G6R/sku/11037913",
+    "why": "D x W x H order",
+    "expect": {
+      "width": 24,
+      "depth": 16,
+      "height": 26
+    },
+    "mayBlock": true
+  },
+  {
+    "id": "ftbt-cooler-cart",
+    "store": "Fix This Build That (plans site)",
+    "url": "https://fixthisbuildthat.com/diy-patio-cooler-grill-cart-combo-plans/",
+    "why": "Not a store: published plans; should credit the creator, not invent a size",
+    "expectNotProduct": true
+  }
 ]

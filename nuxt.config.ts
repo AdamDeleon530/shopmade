@@ -29,6 +29,6 @@ export default defineNuxtConfig({
     // Postgres (Neon on Vercel). Falls back to DATABASE_URL at runtime (see server/utils/db.ts).
     databaseUrl: '',
     // Contact info sent in the User-Agent when reading store pages.
-    botContact: 'https://shopmade.app/bot'
+    botContact: 'https://shopmade.vercel.app/bot'
   }
 })

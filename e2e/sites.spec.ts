@@ -7,7 +7,7 @@ import sites from './sites.json' with { type: 'json' }
  * open the page, screenshot it, and compare the size with what the store really lists.
  * Results go to e2e-results/sites/<id>.json and e2e-results/report.html (see report.ts).
  */
-type Site = (typeof sites)[number] & { expect?: { width?: number, depth?: number, height?: number }, trap?: string, mayBlock?: boolean, expectDrawing?: boolean, expectPieces?: string[] }
+type Site = (typeof sites)[number] & { expect?: { width?: number, depth?: number, height?: number }, trap?: string, mayBlock?: boolean, expectDrawing?: boolean, expectPieces?: string[], expectNotProduct?: boolean }
 const OUT = 'e2e-results/sites'
 mkdirSync(OUT, { recursive: true })
 const close = (a?: number, b?: number) => a != null && b != null && Math.abs(a - b) <= 0.5
@@ -24,7 +24,7 @@ for (const site of sites as Site[]) {
     result.product = product && {
       title: product.title, blocked: product.blocked ?? null, sources: product.sources, dims: product.dims ?? null,
       measurements: product.measurements ?? [], materials: product.materials, specsCount: product.specs?.length ?? 0,
-      photos: product.photos?.length ?? 0, diagrams: product.diagrams ?? []
+      photos: product.photos?.length ?? 0, diagrams: product.diagrams ?? [], notProduct: !!product.notProduct
     }
 
     // 2. Dimension drawings
@@ -57,9 +57,11 @@ for (const site of sites as Site[]) {
         if (want != null && !close(got[k], want)) problems.push(`${k}: expected ${want}", got ${got[k] ?? 'nothing'}`)
       }
       if (site.expectDrawing && !pieces.length) problems.push('Expected a dimension drawing to be read')
+      if (site.expectNotProduct && !product.notProduct) problems.push('Should say this is not a single product page')
+      if (!site.expectNotProduct && product.notProduct) problems.push('Flagged as not a product page')
       for (const p of site.expectPieces ?? []) if (!pieces.some((x: any) => x.name.toLowerCase().includes(p))) problems.push(`Drawing should include a ${p}`)
     }
-    result.verdict = product?.blocked ? 'blocked' : problems.length ? 'fail' : (site.expect || site.expectDrawing) ? 'pass' : 'review'
+    result.verdict = product?.blocked ? 'blocked' : problems.length ? 'fail' : (site.expect || site.expectDrawing || site.expectNotProduct) ? 'pass' : 'review'
     result.problems = problems
     result.seconds = Math.round((Date.now() - started) / 1000)
     writeFileSync(`${OUT}/${site.id}.json`, JSON.stringify(result, null, 2))
