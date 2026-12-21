@@ -46,7 +46,10 @@ export default defineEventHandler(async (event): Promise<PhotoCheck> => {
     if (!url) throw createError({ statusCode: 400, statusMessage: 'That is not a product link we can read.' })
     const product = await cachedListing(event, url)
     sourceUrl = url
-    Object.assign(ctx, { title: product.title, store: product.store, materials: product.materials })
+    Object.assign(ctx, {
+      title: product.title, store: product.store, materials: product.materials,
+      measurements: (product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`)
+    })
     dims = product.dims
     if (!product.blocked) {
       const loaded = await Promise.all(product.photos.slice(0, MAX_PHOTOS + 2).map(src => fetchImage(src, config.botContact)))

@@ -17,6 +17,21 @@ export interface ProductDimensions {
   orderAssumed?: boolean
 }
 
+/** One row from the store's specifications, as written */
+export interface SpecRow {
+  label: string
+  value: string
+}
+
+/** A measurement of the piece from the specifications: "Seat height", 18 in */
+export interface Measurement {
+  label: string
+  /** Inches, when the row is a single measurement */
+  inches?: number
+  /** The value as the store wrote it */
+  text: string
+}
+
 export interface Price {
   amount: number
   currency: string
@@ -31,6 +46,10 @@ export interface Product {
   photos: string[]
   dims?: ProductDimensions
   materials: string[]
+  /** Every label/value pair from the specifications section */
+  specs?: SpecRow[]
+  /** Measurements of the piece itself (not the box), in inches */
+  measurements?: Measurement[]
   /** Which parts of the page the data came from, in order of trust */
   sources: Array<'json-ld' | 'open-graph' | 'specs' | 'page-text'>
   /** Set when the store refused the server read; the app then offers screenshots or the extension */

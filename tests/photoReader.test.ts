@@ -96,3 +96,13 @@ describe('helpers', () => {
     expect(imageFromDataUrl('https://x.com/a.jpg')).toBeUndefined()
   })
 })
+
+describe('store measurements reach the readers', () => {
+  it('lists the spec measurements in the reader prompt', async () => {
+    const c = fakeClient(cartReading)
+    await readPhotos(c, 'm', [img('one')], { sizeLine: '48 x 16 x 18.5 in', measurements: ['Seat Height: 18.5 in', 'Top Thickness: 1.5 in'] }, 'a')
+    const text = c.calls[0].messages[0].content.at(-1).text
+    expect(text).toContain('- Seat Height: 18.5 in')
+    expect(text).toContain('do not invent others')
+  })
+})

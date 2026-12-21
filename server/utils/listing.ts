@@ -2,6 +2,7 @@ import { parse, type HTMLElement } from 'node-html-parser'
 import type { Product, ProductDimensions } from '../../shared/types/product'
 import { parseDimensions, toInches } from '../../shared/utils/parseDimensions'
 import { storeName } from '../../shared/utils/targetUrl'
+import { extractSpecRows, measurementsFrom, pieceLinesOnly } from './specs'
 
 /**
  * Read a product page in order of trust:
@@ -44,14 +45,27 @@ export function parseListing(html: string, url: string): Product {
     }
   }
 
+  // Specifications: every row, then the measurements of the piece itself (never the box)
+  const rows = extractSpecRows(root, ld)
+  if (rows.length) {
+    const { measurements, overall } = measurementsFrom(rows)
+    product.specs = rows
+    if (measurements.length) product.measurements = measurements
+    if (!product.dims && overall) { product.dims = overall; product.sources.push('specs') }
+    if (!product.materials.length) {
+      const mat = rows.find(r => /^(?:primary |main |frame |top )?materials?$|^wood (?:type|species)$/i.test(r.label))
+      if (mat) product.materials.push(mat.value)
+    }
+  }
+
   if (!product.dims) {
-    const specs = specsText(root)
+    const specs = pieceLinesOnly(specsText(root))
     const d = parseDimensions(specs)
     if (d) { product.dims = d; product.sources.push('specs') }
   }
   if (!product.dims) {
     const body = root.querySelector('body')?.structuredText ?? ''
-    const d = parseDimensions(nearDimensionWords(body))
+    const d = parseDimensions(pieceLinesOnly(nearDimensionWords(body)))
     if (d) { product.dims = d; product.sources.push('page-text') }
   }
   if (!product.materials.length) {

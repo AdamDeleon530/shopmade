@@ -72,6 +72,16 @@ function blockedDetail(p: Product) {
   }
 }
 
+// Detail measurements from the specifications (overall size is shown on its own)
+const detailMeasurements = computed(() => (product.value?.measurements ?? []).filter(m => m.inches != null && !/^(?:overall |product |item )?(?:width|depth|height|length)$/i.test(m.label.replace(/\s*\(.*\)/, '').trim())).slice(0, 10))
+function fmtIn(n: number) {
+  const whole = Math.floor(n), frac = Math.round((n - whole) * 16)
+  if (!frac) return `${whole} in`
+  const g = (a: number, b: number): number => (b ? g(b, a % b) : a)
+  const d = g(frac, 16)
+  return `${whole ? `${whole}-` : ''}${frac / d}/${16 / d} in`
+}
+
 const money = (p?: Product['price']) => p ? new Intl.NumberFormat('en-US', { style: 'currency', currency: p.currency, maximumFractionDigits: 0 }).format(p.amount) : ''
 
 // Save to the user's account
@@ -161,6 +171,14 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
               <dt class="text-graphite">Size</dt>
               <dd><MeasureValue :dims="product.dims" /> <span class="text-graphite text-[14px]">from the listing</span></dd>
             </div>
+            <div v-if="detailMeasurements.length" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
+              <dt class="text-graphite">Details</dt>
+              <dd>
+                <ul class="grid gap-1">
+                  <li v-for="m in detailMeasurements" :key="m.label">{{ m.label.replace(/\s*\((?:in|cm|mm)\.?\)/i, '') }} <span class="measure">{{ m.inches != null ? fmtIn(m.inches) : m.text }}</span></li>
+                </ul>
+              </dd>
+            </div>
             <div v-if="product.materials.length" class="grid grid-cols-[110px_minmax(0,1fr)] gap-3">
               <dt class="text-graphite">Materials</dt>
               <dd>{{ product.materials.join(', ') }}</dd>
@@ -170,6 +188,19 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
               <dd>{{ product.brand }}</dd>
             </div>
           </dl>
+
+          <details v-if="product?.specs?.length" class="group mt-6 rounded-[14px] border-[1.5px] border-rule">
+            <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-medium">
+              All {{ product.specs.length }} specifications from {{ product.store }}
+              <span aria-hidden="true" class="text-graphite transition-transform duration-200 group-open:rotate-180">⌄</span>
+            </summary>
+            <dl class="grid gap-x-4 gap-y-1 border-t border-rule px-4 py-3 text-[14.5px] sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
+              <template v-for="r in product.specs" :key="r.label">
+                <dt class="text-graphite">{{ r.label }}</dt>
+                <dd class="mb-2 sm:mb-0">{{ r.value }}</dd>
+              </template>
+            </dl>
+          </details>
 
           <!-- Size question when the listing has none -->
           <form v-if="product && !product.blocked && !product.dims" class="mt-8 rounded-[16px] bg-blueprint-50 p-5 dark:bg-blueprint-950" @submit.prevent>

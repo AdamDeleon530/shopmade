@@ -11,6 +11,8 @@ export interface ReadingContext {
   /** "standard 48-quart cooler, 23 x 13 x 14 in" */
   sizingObject?: string
   materials?: string[]
+  /** Detail measurements from the store's specifications: "Seat Height: 18.5 in" */
+  measurements?: string[]
 }
 
 // ---------- Prompts ----------
@@ -122,6 +124,7 @@ function contextText(ctx: ReadingContext, photoCount: number, order: number[]) {
     ctx.sizeLine && `Overall size: ${ctx.sizeLine}`,
     ctx.sizingObject && `Known object for scale: ${ctx.sizingObject}`,
     ctx.materials?.length && `Listed materials: ${ctx.materials.join(', ')}`,
+    ctx.measurements?.length && `Measurements from the store's specifications (use them to tell parts apart; do not invent others):\n${ctx.measurements.map(m => `- ${m}`).join('\n')}`,
     `There are ${photoCount} photo${photoCount > 1 ? 's' : ''}. Refer to them by these numbers: ${order.map((n, i) => `image ${i + 1} is photo ${n}`).join('; ')}.`
   ]
   return lines.filter(Boolean).join('\n')
