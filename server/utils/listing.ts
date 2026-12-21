@@ -14,6 +14,10 @@ import { findDiagrams, materialsFromSections, measurementPhrases, mergeMeasureme
  */
 export function parseListing(html: string, url: string): Product {
   const root = parse(html, { comment: false })
+  // A copy with only what a shopper can read: no scripts, styles, icons or templates.
+  // (Icon code like <svg width="22" height="15"> must never look like a furniture size.)
+  const visible = parse(html, { comment: false })
+  for (const el of visible.querySelectorAll('script, style, noscript, svg, template, iframe, head')) el.remove()
   const product: Product = { url, store: storeName(url), title: '', photos: [], materials: [], sources: [] }
 
   const ld = findJsonLdProduct(root)
@@ -47,7 +51,7 @@ export function parseListing(html: string, url: string): Product {
   }
 
   // Specifications: every row, then the measurements of the piece itself (never the box)
-  const rows = extractSpecRows(root, ld)
+  const rows = extractSpecRows(root, ld, visible)
   if (rows.length) {
     const { measurements, overall } = measurementsFrom(rows)
     product.specs = rows
@@ -60,17 +64,18 @@ export function parseListing(html: string, url: string): Product {
   }
 
   if (!product.dims) {
-    const specs = pieceLinesOnly(specsText(root))
+    const specs = pieceLinesOnly(specsText(visible))
     const d = parseDimensions(specs)
     if (d) { product.dims = d; product.sources.push('specs') }
   }
   if (!product.dims) {
-    const body = root.querySelector('body')?.structuredText ?? ''
+    const body = visible.querySelector('body')?.structuredText ?? visible.structuredText
     const d = parseDimensions(pieceLinesOnly(nearDimensionWords(body)))
-    if (d) { product.dims = d; product.sources.push('page-text') }
+    // Loose page text must give all three numbers before we call it the size
+    if (d?.width && d.depth && d.height) { product.dims = d; product.sources.push('page-text') }
   }
   // Headed sections ("Dimensions & materials"), sizes written into sentences, and the hidden search description
-  const bodyText = root.querySelector('body')?.structuredText ?? ''
+  const bodyText = visible.querySelector('body')?.structuredText ?? visible.structuredText
   const sections = sectionsFromText(bodyText)
   const listed = materialsFromSections(sections)
   if (listed.length) product.materials = [...new Set([...product.materials, ...listed])].slice(0, 15)
@@ -82,12 +87,12 @@ export function parseListing(html: string, url: string): Product {
   if (diagrams.length) product.diagrams = diagrams
 
   if (!product.materials.length) {
-    const m = (root.querySelector('body')?.structuredText ?? '').match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,80})/i)
+    const m = bodyText.match(/\b(?:material|materials|made (?:of|from))\s*[:\-]?\s*([^\n.]{3,80})/i)
     if (m) product.materials.push(m[1]!.trim())
   }
 
   if (!product.title) product.title = root.querySelector('title')?.text.trim() ?? ''
-  product.photos = [...new Set(product.photos)].slice(0, 12)
+  product.photos = uniqueImages(product.photos).slice(0, 12)
   return product
 }
 
@@ -97,6 +102,19 @@ export function looksLikeChallenge(html: string): boolean {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** One entry per image file, even when a store serves it from two addresses or sizes (?width=, /cdn/shop/ vs cdn.shopify.com) */
+export function uniqueImages(list: string[]): string[] {
+  const seen = new Set<string>()
+  return list.filter((src) => {
+    let name = src
+    try { name = new URL(src).pathname.split('/').pop() ?? src } catch {}
+    name = name.toLowerCase()
+    if (seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
+}
 
 function findJsonLdProduct(root: HTMLElement): any | undefined {
   for (const s of root.querySelectorAll('script[type="application/ld+json"]')) {

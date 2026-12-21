@@ -53,3 +53,34 @@ describe('measurementPhrases', () => {
     expect(measurementPhrases('Seats 8, ships in 3 days, 100-day returns')).toEqual([])
   })
 })
+
+describe('only what a shopper can read', () => {
+  const html = `<html><body>
+    <button><svg width="22" height="22" viewBox="0 0 22 22"></svg></button>
+    <span><svg width="15" height="15"></svg></span>
+    <script>var tpl = '<img width="22" height="15">'; var W = 22, H = 15;</script>
+    <style>.x { width: 22px; height: 15px }</style>
+    <template><div>Width: 22 in Height: 15 in</div></template>
+    <h1>Andy Dining Set</h1><p>Seats 8</p>
+    <img src="https://shop.test/cdn/shop/files/41702-BD12.jpg?width=1024">
+  </body></html>`
+  const p = parseListing(html, 'https://shop.test/products/andy')
+  it('never takes icon, style or script sizes for the furniture size', () => {
+    expect(p.dims).toBeUndefined()
+  })
+  it('needs all three numbers from loose page text', () => {
+    const q = parseListing('<html><body><p>Width 60 in, height 30 in</p></body></html>', 'https://shop.test/p')
+    expect(q.dims).toBeUndefined()
+  })
+})
+
+import { uniqueImages } from '../server/utils/listing'
+describe('uniqueImages', () => {
+  it('treats the same file from two addresses as one photo', () => {
+    expect(uniqueImages([
+      'https://nathanjames.com/cdn/shop/files/41702-BD12-DIM.jpg?v=1&width=2000',
+      'https://cdn.shopify.com/s/files/1/2179/1185/files/41702-BD12-DIM.jpg',
+      'https://cdn.shopify.com/s/files/1/2179/1185/files/41702-BD12_LS.jpg'
+    ])).toHaveLength(2)
+  })
+})

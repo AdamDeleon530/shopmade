@@ -66,9 +66,10 @@ describe('finishReading', () => {
 describe('readDiagram', () => {
   it('sends the image and forces the tool', async () => {
     const calls: any[] = []
-    const client: any = { messages: { create: async (req: any) => { calls.push(req); return { content: [{ type: 'tool_use', name: 'record_diagram', input: njAnswer }] } } } }
+    const client: any = { messages: { create: async (req: any) => { calls.push(req); return { content: [{ type: 'tool_use', name: req.tools[0].name, input: njAnswer }] } } } }
     const r = await readDiagram(client, 'm', { mediaType: 'image/jpeg', data: 'abc' }, 'img', 'Product: Rattan set')
-    expect(calls[0].tool_choice).toEqual({ type: 'tool', name: 'record_diagram' })
+    expect(calls[0].tool_choice).toEqual({ type: 'auto' })
+    expect(calls[0].system).toMatch(/Answer only by calling the record_diagram tool/)
     expect(calls[0].messages[0].content[0].source.data).toBe('abc')
     expect(calls[0].system).toMatch(/Never invent a number/)
     expect(r.pieces).toHaveLength(2)

@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { Confidence, OpenQuestion, PartReading, PhotoReading } from '../../shared/types/photoCheck'
 import type { LoadedImage } from './safeFetch'
+import { askTool } from './askTool'
 
 /** What we already know before looking: never ask the model to guess sizes. */
 export interface ReadingContext {
@@ -130,12 +131,6 @@ function contextText(ctx: ReadingContext, photoCount: number, order: number[]) {
   return lines.filter(Boolean).join('\n')
 }
 
-function toolInput(msg: Anthropic.Message, name: string): unknown {
-  const block = msg.content.find(b => b.type === 'tool_use' && b.name === name)
-  if (!block || block.type !== 'tool_use') throw new Error(`Model did not call ${name}`)
-  return block.input
-}
-
 /** One blind reading. Reader "b" sees the photos in reverse order with a different walk-through, to decorrelate mistakes. */
 export async function readPhotos(client: Anthropic, model: string, images: LoadedImage[], ctx: ReadingContext, reader: 'a' | 'b'): Promise<PhotoReading> {
   const order = images.map((_, i) => i + 1)
@@ -145,31 +140,23 @@ export async function readPhotos(client: Anthropic, model: string, images: Loade
   }))
   content.push({ type: 'text', text: `${contextText(ctx, images.length, order)}\n\n${READER_ORDER[reader]}\nRecord your reading with the tool.` })
 
-  const msg = await client.messages.create({
-    model,
-    max_tokens: 4000,
-    system: READER_RULES,
-    tools: [readingTool],
-    tool_choice: { type: 'tool', name: readingTool.name },
-    messages: [{ role: 'user', content }]
-  })
-  return normalizeReading(toolInput(msg, readingTool.name))
+  const input = await askTool(client, { model, max_tokens: 4000, system: READER_RULES, tools: [readingTool], messages: [{ role: 'user', content }] }, readingTool.name)
+  return normalizeReading(input)
 }
 
 /** Text-only comparison of the two readings. */
 export async function reconcileReadings(client: Anthropic, model: string, a: PhotoReading, b: PhotoReading, ctx: ReadingContext) {
-  const msg = await client.messages.create({
+  const input = await askTool(client, {
     model,
     max_tokens: 4000,
     system: RECONCILE_RULES,
     tools: [reconcileTool],
-    tool_choice: { type: 'tool', name: reconcileTool.name },
     messages: [{
       role: 'user',
       content: `${ctx.title ? `Product: ${ctx.title}\n` : ''}${ctx.sizeLine ? `Overall size: ${ctx.sizeLine}\n` : ''}\nReader A:\n${JSON.stringify(a)}\n\nReader B:\n${JSON.stringify(b)}`
     }]
-  })
-  return normalizeCombined(toolInput(msg, reconcileTool.name))
+  }, reconcileTool.name)
+  return normalizeCombined(input)
 }
 
 // ---------- Defensive normalizing (pure, tested) ----------

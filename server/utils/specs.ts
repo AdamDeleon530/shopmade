@@ -18,7 +18,7 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim
 const norm = (s: string) => clean(s).toLowerCase()
 
 /** Every label/value pair we can find, most trustworthy sources first, de-duplicated by label. */
-export function extractSpecRows(root: HTMLElement, ld?: any): SpecRow[] {
+export function extractSpecRows(root: HTMLElement, ld?: any, visible: HTMLElement = root): SpecRow[] {
   const rows: SpecRow[] = []
   const seen = new Set<string>()
   const add = (label: unknown, value: unknown) => {
@@ -36,13 +36,13 @@ export function extractSpecRows(root: HTMLElement, ld?: any): SpecRow[] {
   }
 
   // 2. Tables: <th>label</th><td>value</td> or two <td>s
-  for (const tr of root.querySelectorAll('table tr')) {
+  for (const tr of visible.querySelectorAll('table tr')) {
     const cells = tr.querySelectorAll('th, td')
     if (cells.length === 2) add(cells[0]!.text, cells[1]!.text)
   }
 
   // 3. Definition lists
-  for (const dl of root.querySelectorAll('dl')) {
+  for (const dl of visible.querySelectorAll('dl')) {
     const kids = dl.querySelectorAll('dt, dd')
     for (let i = 0; i < kids.length - 1; i++) {
       if (kids[i]!.rawTagName.toLowerCase() === 'dt' && kids[i + 1]!.rawTagName.toLowerCase() === 'dd') add(kids[i]!.text, kids[i + 1]!.text)
@@ -50,7 +50,7 @@ export function extractSpecRows(root: HTMLElement, ld?: any): SpecRow[] {
   }
 
   // 4. "Label: value" lines inside specification / dimension / details sections (accordions, bullet lists)
-  for (const el of root.querySelectorAll('section, div, ul, details, article')) {
+  for (const el of visible.querySelectorAll('section, div, ul, details, article')) {
     const id = `${el.getAttribute('id') ?? ''} ${el.getAttribute('class') ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('data-testid') ?? ''}`
     const heading = el.querySelector('h1, h2, h3, h4, h5, summary, button')?.text ?? ''
     if (!SECTION.test(id) && !SECTION.test(heading)) continue

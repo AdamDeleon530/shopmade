@@ -1,6 +1,7 @@
 import { parse, type HTMLElement } from 'node-html-parser'
 import type { Measurement, Product } from '../../shared/types/product'
 import { singleInches } from './specs'
+import { uniqueImages } from './listing'
 
 /**
  * Everything on a product page that isn't a spec table: headed sections
@@ -81,8 +82,7 @@ export function findDiagrams(root: HTMLElement, candidates: Array<{ src: string,
     if (!src) return
     let url: string
     try { url = new URL(src.startsWith('//') ? `https:${src}` : src, base).toString() } catch { return }
-    const key = url.split('?')[0]!
-    if (!found.some(f => f.split('?')[0] === key)) found.push(url)
+    found.push(url)
   }
   const fileName = (src: string) => { try { return decodeURIComponent(new URL(src, base).pathname.split('/').pop() ?? '') } catch { return src } }
 
@@ -101,7 +101,7 @@ export function findDiagrams(root: HTMLElement, candidates: Array<{ src: string,
       if (/^dimensions?\b|measurements?/i.test(heading) && heading.length < 40) { add(src); break }
     }
   }
-  return found.slice(0, 3)
+  return uniqueImages(found).slice(0, 3)
 }
 
 // ---------------------------------------------------------------- Shopify
@@ -131,12 +131,12 @@ export function mergeShopify(product: Product, data: any, findDiagramsIn: (candi
   for (const m of Array.isArray(data.media) ? data.media : []) if (typeof m?.src === 'string') media.push({ src: m.src, alt: m.alt ?? undefined })
   for (const src of Array.isArray(data.images) ? data.images : []) if (typeof src === 'string') media.push({ src })
   const abs = (s: string) => (s.startsWith('//') ? `https:${s}` : s)
-  product.photos = [...new Set([...product.photos, ...media.map(m => abs(m.src))])].slice(0, 12)
+  product.photos = uniqueImages([...product.photos, ...media.map(m => abs(m.src))]).slice(0, 12)
   const diagrams = [...(product.diagrams ?? [])]
   for (const d of findDiagramsIn(media.map(m => ({ ...m, src: abs(m.src) })))) {
-    if (!diagrams.some(x => x.split('?')[0] === d.split('?')[0])) diagrams.push(d)
+    diagrams.push(d)
   }
-  if (diagrams.length) product.diagrams = diagrams.slice(0, 3)
+  if (diagrams.length) product.diagrams = uniqueImages(diagrams).slice(0, 3)
 
   if (typeof data.description === 'string' && data.description) {
     const desc = parse(data.description)

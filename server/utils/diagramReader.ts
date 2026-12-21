@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { DiagramCheck, DiagramMeasurement, DiagramPiece, DiagramQuestion, DiagramReading } from '../../shared/types/diagram'
 import type { LoadedImage } from './safeFetch'
+import { askTool } from './askTool'
 
 const RULES = `You are reading a furniture store's dimension drawing so a woodworker can build the piece.
 
@@ -62,12 +63,11 @@ const tool: Anthropic.Tool = {
 }
 
 export async function readDiagram(client: Anthropic, model: string, image: LoadedImage, imageUrl: string, context: string): Promise<DiagramReading> {
-  const msg = await client.messages.create({
+  const input = await askTool(client, {
     model,
     max_tokens: 3000,
     system: RULES,
     tools: [tool],
-    tool_choice: { type: 'tool', name: tool.name },
     messages: [{
       role: 'user',
       content: [
@@ -75,10 +75,8 @@ export async function readDiagram(client: Anthropic, model: string, image: Loade
         { type: 'text', text: `${context}\nRead this drawing and record it with the tool.` }
       ]
     }]
-  })
-  const block = msg.content.find(b => b.type === 'tool_use')
-  if (!block || block.type !== 'tool_use') throw new Error('Model did not record the diagram')
-  return finishReading(block.input, imageUrl)
+  }, tool.name)
+  return finishReading(input, imageUrl)
 }
 
 // ---------------------------------------------------------------- pure, tested

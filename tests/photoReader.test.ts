@@ -12,7 +12,7 @@ function fakeClient(input: unknown) {
     messages: {
       create: async (req: any) => {
         calls.push(req)
-        return { content: [{ type: 'tool_use', name: req.tool_choice.name, input, id: 't', }] }
+        return { content: [{ type: 'tool_use', name: req.tools[0].name, input, id: 't', }] }
       }
     }
   } as any
@@ -74,7 +74,8 @@ describe('readPhotos', () => {
     const text = b.calls[0].messages[0].content.at(-1).text
     expect(text).toContain('image 1 is photo 3')
     expect(text).toContain('50 x 21 x 38 in')
-    expect(a.calls[0].tool_choice).toEqual({ type: 'tool', name: 'record_reading' })
+    expect(a.calls[0].tool_choice).toEqual({ type: 'auto' })
+    expect(a.calls[0].system).toMatch(/Answer only by calling the record_reading tool/)
     expect(a.calls[0].system).toMatch(/Never add a part you cannot see/)
   })
   it('reconcile sends both readings and returns numbered questions', async () => {
