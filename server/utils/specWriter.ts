@@ -70,7 +70,8 @@ Read the photos for these, every time:
 - legSplay: if the legs lean outward (angled, splayed), how many degrees from plumb, usually 4 to 10. 0 when they stand straight.
   legSplayDir: "length" when they lean out toward the ends only (an A shape seen from the long side, straight seen from
   the end), "depth" when toward the sides only, "both" when toward the corners.
-- legSection: the leg's cross-section. "round" when the leg is a cylinder or cone (shading changes smoothly across it, no
+- legSection: the leg's cross-section. Set it whenever the legs aren't plainly square: if the photo check calls them
+  round, rounded, soft-cornered, cylindrical or conical, use "round". "round" when the leg is a cylinder or cone (shading changes smoothly across it, no
   corner line down its length, round foot); "oval" when round but clearly wider from one side; "octagon" for eight flat
   faces; "square" (or leave it out) when you see flat faces meeting at a sharp line.
 - legBracket: when each leg meets the apron or top through a curved bracket or flare (the leg seems to sweep into the

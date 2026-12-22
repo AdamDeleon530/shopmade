@@ -34,7 +34,7 @@ Compare the build, part by part:
 - overall proportions (length to height to depth)
 - supports: how many and what kind: four posts, sled frames (two uprights on a floor runner at each end), or solid slab
   ends. Extra or missing legs are the worst mistake. Then size, shape (square, tapered, turned profile, blocks at top and
-  foot), cross-section (square or round), curved brackets where legs meet the apron, lean (splay), and where they sit
+  foot), cross-section (square or round: a round leg drawn square, or the reverse, is a fix), curved brackets where legs meet the apron, lean (splay), and where they sit
   (at the corners or set in). Compare each leg's width at the top with its width
   at the floor in both the photo and our drawing: a tapered leg drawn straight is a fix ("Legs taper from 3 inches at the
   top to about 1-1/2 inches at the floor").

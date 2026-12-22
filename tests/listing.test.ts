@@ -42,3 +42,19 @@ describe('robots.txt', () => {
     expect(robotsTxtAllows(r, '/products/oak')).toBe(true)
   })
 })
+
+describe('size chosen in the link', () => {
+  it('uses the chosen length when the link picks a size', async () => {
+    const { applyChosenLength } = await import('../server/utils/listing')
+    const p: any = { dims: { width: { value: 59, source: 'listing' }, depth: { value: 31.5, source: 'listing' }, height: { value: 29.5, source: 'listing' } }, measurements: [{ label: 'Length', inches: 70.875, text: '70.9"' }] }
+    applyChosenLength(p, 'https://www.castlery.com/us/products/vincent-dining-table-oak?length=1_8m')
+    expect(p.dims.width.value).toBe(70.9)
+    expect(p.dims.depth.value).toBe(31.5)
+  })
+  it('leaves the size alone when the link picks nothing', async () => {
+    const { applyChosenLength } = await import('../server/utils/listing')
+    const p: any = { dims: { width: { value: 59, source: 'listing' } }, measurements: [{ label: 'Length', inches: 70.875 }] }
+    applyChosenLength(p, 'https://www.castlery.com/us/products/vincent-dining-table-oak')
+    expect(p.dims.width.value).toBe(59)
+  })
+})

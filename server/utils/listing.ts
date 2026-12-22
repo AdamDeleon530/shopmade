@@ -83,6 +83,10 @@ export function parseListing(html: string, url: string): Product {
   const sectionText = sections.map(s => s.lines.join('\n')).join('\n')
   product.measurements = mergeMeasurements(product.measurements, measurementPhrases(`${metaDescriptions(root)}\n${sectionText}`))
 
+  // A size picked in the link (?length=1_8m, ?size=72): the page's "Length" row is that size, while the listed
+  // dimensions are often the smallest one. Use the chosen length.
+  applyChosenLength(product, url)
+
   // Dimension drawings: the numbers some stores only put in a picture
   const diagrams = findDiagrams(root, product.photos.map(src => ({ src })), url)
   if (diagrams.length) product.diagrams = diagrams
@@ -206,4 +210,14 @@ function images(v: any, base: string): string[] {
 
 function text(v: unknown): string {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
+}
+
+/** When the link picks a size and the page states that size's length, the length is the chosen one */
+export function applyChosenLength(product: { dims?: ProductDimensions, measurements?: Array<{ label: string, inches?: number, text?: string }> }, url: string) {
+  let picked = false
+  try { picked = [...new URL(url).searchParams.keys()].some(k => /^(?:length|size|width|option|variant)$/i.test(k)) } catch {}
+  if (!picked || !product.dims?.width) return
+  const row = product.measurements?.find(m => /^(?:length|table length|size)$/i.test(m.label.trim()) && typeof m.inches === 'number' && m.inches >= 18 && m.inches <= 160)
+  if (!row || Math.abs(row.inches! - product.dims.width.value) < 2) return
+  product.dims = { ...product.dims, width: { value: Math.round(row.inches! * 10) / 10, source: 'listing' }, raw: `${product.dims.raw ?? ''} (length ${row.text ?? row.inches} for the size in the link)`.trim() }
 }
