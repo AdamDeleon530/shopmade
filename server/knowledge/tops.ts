@@ -26,6 +26,14 @@ export const TOPS = `# 3. Tops and edges
   Trace each line to the piece it belongs to before calling the edge shaped.
 - Square is the default. Call an edge shaped only when a photo shows the shaped face clearly.
 
+## Corners (the top's outline seen from above)
+- Square corners: sharp 90-degree corners. Eased: barely softened.
+- Radiused corners: the corner cut to a curve, from a 1 inch radius (soft) to 6 inches or more (clearly round).
+- Rounded rectangle / "boat" or "racetrack" tops: large radii, sometimes with long sides bowed slightly outward.
+- Read corners in every photo, especially a straight-on side view: a rounded corner shows the edge curving away from
+  you at each end of the top instead of ending in a sharp point. Radiused corners are cut with a template and a jigsaw,
+  then sanded or flush-trimmed with a router.
+
 ## Overhang conventions
 - Dining tables: 8 to 14 inches at the ends with leg-and-apron bases (seating at the ends needs knee room), 1 to 4 inches at
   the sides. Splayed legs often sit farther in at the top than their feet suggest.

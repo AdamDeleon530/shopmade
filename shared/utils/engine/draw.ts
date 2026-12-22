@@ -28,6 +28,62 @@ export function placedBoxes(plan: Plan): Placed[] {
   })
 }
 
+// ---------------------------------------------------------------- top corners and edges
+
+interface TopShape { letters: Set<string>, minX: number, maxX: number, minY: number, maxY: number, corner: number, round: number }
+
+/** The top's outer extent and its corner radius / roundover, if it has either */
+export function topShape(plan: Plan): TopShape | undefined {
+  const tops = plan.parts.filter(p => p.base && /^Top( pieces| planks)?$|^Breadboard ends$/.test(p.name))
+  const feats = tops.flatMap(p => p.features ?? [])
+  const corner = (feats.find(f => f.kind === 'corners') as Extract<Feature, { kind: 'corners' }> | undefined)?.radius ?? 0
+  const round = (feats.find(f => f.kind === 'roundover') as Extract<Feature, { kind: 'roundover' }> | undefined)?.radius ?? 0
+  if (!tops.length || (!corner && !round)) return undefined
+  const bs = tops.flatMap(p => p.boxes)
+  return {
+    letters: new Set(tops.map(p => p.letter)), corner, round,
+    minX: Math.min(...bs.map(b => b.x)), maxX: Math.max(...bs.map(b => b.x + b.dx)),
+    minY: Math.min(...bs.map(b => b.y)), maxY: Math.max(...bs.map(b => b.y + b.dy))
+  }
+}
+
+/** A box's outline seen from above (model x, y), with the corners that are the top's outer corners rounded */
+export function plateOutline(b: Box, t: TopShape, steps = 8): Array<[number, number]> {
+  const X = b.x + b.dx, Y = b.y + b.dy, r = t.corner
+  const near = (a: number, c: number) => Math.abs(a - c) < 0.01
+  // Corners counter-clockwise from front-left: [x, y, angle where the arc starts]
+  const cs: Array<[number, number, number, boolean]> = [
+    [b.x, b.y, Math.PI, near(b.x, t.minX) && near(b.y, t.minY)],
+    [X, b.y, 1.5 * Math.PI, near(X, t.maxX) && near(b.y, t.minY)],
+    [X, Y, 0, near(X, t.maxX) && near(Y, t.maxY)],
+    [b.x, Y, 0.5 * Math.PI, near(b.x, t.minX) && near(Y, t.maxY)]
+  ]
+  const out: Array<[number, number]> = []
+  for (const [cx, cy, a0, rounded] of cs) {
+    if (!rounded || r <= 0) { out.push([cx, cy]); continue }
+    const ox = cx + (cx === b.x ? r : -r), oy = cy + (cy === b.y ? r : -r)
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + (i / steps) * (Math.PI / 2)
+      out.push([ox + r * Math.cos(a), oy + r * Math.sin(a)])
+    }
+  }
+  return out
+}
+
+/** Edge profile seen from the front or side: the slab's end, rounded over top and bottom where it is an outer edge */
+function roundedSlab(u0: number, du: number, zb: number, zt: number, r: number, left: boolean, right: boolean, steps = 6): Array<[number, number]> {
+  const pts: Array<[number, number]> = []
+  const corner = (cu: number, cz: number, a0: number, a1: number, on: boolean, su: number, sz: number) => {
+    if (!on) { pts.push([su, -sz]); return }
+    for (let i = 0; i <= steps; i++) { const a = a0 + (i / steps) * (a1 - a0); pts.push([cu + r * Math.cos(a), -(cz + r * Math.sin(a))]) }
+  }
+  corner(u0 + r, zb + r, 1.5 * Math.PI, Math.PI, left, u0, zb)
+  corner(u0 + r, zt - r, Math.PI, 0.5 * Math.PI, left, u0, zt)
+  corner(u0 + du - r, zt - r, 0.5 * Math.PI, 0, right, u0 + du, zt)
+  corner(u0 + du - r, zb + r, 0, -0.5 * Math.PI, right, u0 + du, zb)
+  return pts
+}
+
 // ---------------------------------------------------------------- leg shapes
 
 /** Half-width of a turned leg at height z (0 at the floor), as a fraction of the square size */
@@ -95,12 +151,15 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   const top = plan.parts.find(p => /^Top( pieces| planks)?$/.test(p.name))
   const bevel = top?.features?.find(f => f.kind === 'bevel') as Extract<Feature, { kind: 'bevel' }> | undefined
   const topLetters = new Set(plan.parts.filter(p => /^Top( pieces| planks)?$|^Breadboard ends$/.test(p.name)).map(p => p.letter))
+  const tShape = topShape(plan)
   const seamF = top?.features?.find(f => f.kind === 'seams') as Extract<Feature, { kind: 'seams' }> | undefined
   return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape }) => {
     const isTop = topLetters.has(letter)
     if (view === 'top') {
-      return { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name, isTop,
+      const rr: Rect2 = { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name, isTop,
         seams: letter === top?.letter && seamF ? Array.from({ length: seamF.boards - 1 }, (_, i) => -(b.y + (i + 1) * seamF.boardW)) : undefined }
+      if (tShape?.corner && tShape.letters.has(letter)) rr.poly = plateOutline(b, tShape).map(([x, y]) => [x, -y])
+      return rr
     }
     const u0 = view === 'front' ? b.x : b.y, du = view === 'front' ? b.dx : b.dy
     const r: Rect2 = { x: u0, y: -(b.z + b.dz), w: du, h: b.dz, letter, name, isTop }
@@ -110,6 +169,11 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
       const lb = u0 < 0.01 ? bevel.width : 0, rb = u0 + du > span - 0.01 ? bevel.width : 0
       const zt = b.z + b.dz, zb = b.z, ze = zt - bevel.edge
       r.poly = [[u0, -zt], [u0 + du, -zt], [u0 + du, -(rb ? ze : zb)], [u0 + du - rb, -zb], [u0 + lb, -zb], [u0, -(lb ? ze : zb)]]
+    }
+    if (isTop && tShape?.round && tShape.letters.has(letter)) {
+      const lo = view === 'front' ? tShape.minX : tShape.minY, hi = view === 'front' ? tShape.maxX : tShape.maxY
+      const left = Math.abs(u0 - lo) < 0.01, right = Math.abs(u0 + du - hi) < 0.01
+      if (left || right) r.poly = roundedSlab(u0, du, b.z, b.z + b.dz, Math.min(tShape.round, b.dz / 2), left, right)
     }
     if (shape) {
       const insideRight = view === 'front' ? b.x + b.dx / 2 < W / 2 : b.y + b.dy / 2 < D / 2
@@ -201,6 +265,22 @@ function facesOf(b: Box, shape?: Feature, center?: { x: number, y: number }): Is
   ]
 }
 
+/** A top piece with rounded corners: its sides as one outline (the hull of its top and bottom), then its top face */
+function slabFaces(b: Box, t: TopShape): IsoFace[] {
+  const o = plateOutline(b, t)
+  const up = o.map(([x, y]) => iso(x, y, b.z + b.dz)), down = o.map(([x, y]) => iso(x, y, b.z))
+  return [{ side: 'front', pts: convexHull([...up, ...down]) }, { side: 'top', pts: up }]
+}
+
+function convexHull(pts: Array<[number, number]>): Array<[number, number]> {
+  const p = pts.slice().sort((a, c) => a[0] - c[0] || a[1] - c[1])
+  const cross = (o: [number, number], a: [number, number], c: [number, number]) => (a[0] - o[0]) * (c[1] - o[1]) - (a[1] - o[1]) * (c[0] - o[0])
+  const lower: Array<[number, number]> = [], upper: Array<[number, number]> = []
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, q) <= 0) lower.pop(); lower.push(q) }
+  for (const q of p.reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, q) <= 0) upper.pop(); upper.push(q) }
+  return lower.slice(0, -1).concat(upper.slice(0, -1))
+}
+
 /** The box's outline on screen: a hexagon around the three visible faces */
 function hullOf(b: Box): Array<[number, number]> {
   const { x, y, z, dx, dy, dz } = b
@@ -228,11 +308,13 @@ function hullsMeet(a: Array<[number, number]>, b: Array<[number, number]>): bool
 export function isoBoxes(plan: Plan, explode = false): IsoBox[] {
   const center = { x: plan.spec.size.width / 2, y: plan.spec.size.depth / 2 }
   const moved = explode ? explodeOffsets(plan) : undefined
+  const tShape = topShape(plan)
   const items = placedBoxes(plan).map((p) => {
     const d = moved?.get(p.letter) ?? [0, 0, 0]
     const b = { ...p.b, x: p.b.x + d[0] * Math.sign(p.b.x + p.b.dx / 2 - center.x || 1), y: p.b.y + d[1] * Math.sign(p.b.y + p.b.dy / 2 - center.y || 1), z: p.b.z + d[2] }
     const c = { x: center.x + (b.x - p.b.x), y: center.y + (b.y - p.b.y) }
-    return { letter: p.letter, name: p.name, b, faces: facesOf(b, p.shape, c), hull: hullOf(b) }
+    const faces = tShape?.corner && tShape.letters.has(p.letter) ? slabFaces(b, { ...tShape, minX: tShape.minX + (b.x - p.b.x), maxX: tShape.maxX + (b.x - p.b.x), minY: tShape.minY + (b.y - p.b.y), maxY: tShape.maxY + (b.y - p.b.y) }) : facesOf(b, p.shape, c)
+    return { letter: p.letter, name: p.name, b, faces, hull: hullOf(b) }
   })
   const n = items.length
   const after: number[][] = Array.from({ length: n }, () => [])

@@ -37,7 +37,7 @@ Compare the build, part by part:
   foot), lean (splay), and where they sit (at the corners or set in). Compare each leg's width at the top with its width
   at the floor in both the photo and our drawing: a tapered leg drawn straight is a fix ("Legs taper from 3 inches at the
   top to about 1-1/2 inches at the floor").
-- top: thickness, edge (square or beveled underneath: a flat edge face with crisp corners is square; chair backs and other
+- top: corners (sharp or rounded, and how round), thickness, edge (square, rounded or beveled underneath: a flat edge face with crisp corners is square; chair backs and other
   pieces behind the top are not part of its edge), overhangs, whether it is one piece or separate pieces with gaps
   (across the middle, or running the length), and boards across the ends (breadboard ends)
 - aprons, lower shelf (height, slats or solid), stretchers, drawers, doors and their layout

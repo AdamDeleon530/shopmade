@@ -71,8 +71,12 @@ Read the photos for these, every time:
   legSplayDir: "length" when they lean out toward the ends only (an A shape seen from the long side, straight seen from
   the end), "depth" when toward the sides only, "both" when toward the corners.
 - topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
-- topEdge: "bevel" only when a photo clearly shows an angled face under the edge, or the store text says bevel, chamfer
-  or undercut; otherwise "square". A thick flat edge face with crisp corners is square.
+- topEdge: "bevel" only when a photo clearly shows an angled face under the edge, or the store text (including words printed
+  on the store's photos) says bevel, chamfer or undercut. "round" when the edge is visibly soft and rounded (a roundover or
+  bullnose: the light rolls over the edge with no sharp line). Otherwise "square": a flat edge face with crisp corners.
+- topCorner: the radius of the top's corners seen from above, in inches. 0 for sharp square corners. Look at each corner
+  of the top in every photo: soft rounded corners are 1 to 3, clearly curved corners 3 to 6, a rounded-rectangle or
+  "boat" shaped top 6 to 12 (measure the curve against the top's width). Never leave rounded corners square.
 - topSplit: when the top is in separate pieces with a visible gap between them, give the number of pieces, the gap in inches,
   and dir: "across" when the gap runs across the width (pieces end to end), "along" when gaps run the full length (planks).
 - topEnds: when a board runs across each end of the top (breadboard ends; stores sometimes call removable ones
@@ -109,7 +113,7 @@ const tool: Anthropic.Tool = {
           overhangEnd: num, overhangSide: num,
           legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned', 'sled', 'panel'] },
           legInset: num, legSize: num, topThickness: num, legSplay: num,
-          topEdge: { type: 'string', enum: ['square', 'bevel'] }, topEnds: num,
+          topEdge: { type: 'string', enum: ['square', 'bevel', 'round'] }, topCorner: num, topEnds: num,
           legSplayDir: { type: 'string', enum: ['length', 'depth', 'both'] },
           topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
           legTopBlock: num, legFootBlock: num,
@@ -193,7 +197,8 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
       kind: 'table', use, size,
       top: { boards: pick(t.topBoards, ['wide', 'narrow'], 'wide'), overhangEnd: clamp(t.overhangEnd, 0, Math.min(14, size.width / 4), 1.5), overhangSide: clamp(t.overhangSide, 0, Math.min(8, maxOh), 1),
         ...(t.topThickness != null ? { thick: snapThick(clamp(t.topThickness, 0.75, 3, 1.5)) } : {}),
-        ...(t.topEdge === 'bevel' ? { edge: 'bevel' as const } : {}),
+        ...(t.topEdge === 'bevel' || t.topEdge === 'round' ? { edge: t.topEdge as 'bevel' | 'round' } : {}),
+        ...(Number(t.topCorner) > 0.2 ? { corner: Math.round(clamp(t.topCorner, 0.25, Math.min(14, size.depth / 2), 1) * 4) / 4 } : {}),
         ...(Number(t.topEnds) > 0 ? { ends: Math.round(clamp(t.topEnds, 2, Math.min(12, size.width / 6), 5.5) * 4) / 4 } : {}),
         ...(t.topSplit && Number(t.topSplit.pieces) > 1 ? { split: { pieces: Math.round(clamp(t.topSplit.pieces, 2, 8, 2)), gap: Math.round(clamp(t.topSplit.gap, 0.125, 2, 0.5) * 16) / 16, dir: pick(t.topSplit.dir, ['across', 'along'], 'across') } } : {}) },
       legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned', 'sled', 'panel'], 'square'), inset: clamp(t.legInset, 0, 3, 0),

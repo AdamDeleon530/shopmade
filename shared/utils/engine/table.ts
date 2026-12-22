@@ -99,14 +99,25 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     ? box(fieldX + i * (pieceL + g), 0, legH, pieceL, D, topT)
     : box(fieldX, i * (pieceW + g), legH, fieldW, pieceW, topT))
   const bevel = spec.top.edge === 'bevel' ? { width: r16(Math.min(1.5, topT)), edge: r16(topT * 0.45) } : undefined
+  const roundR = spec.top.edge === 'round' ? r16(Math.min(0.5, topT * 0.4)) : 0
+  // Corner radius in plan: limited so the curve fits on the outer pieces (end boards or the field)
+  const cornerMax = Math.min(D / 2, (ends || (across ? pieceL : fieldW)) - 0.25, split && !across ? pieceW - 0.25 : Infinity)
+  const cornerR = spec.top.corner && spec.top.corner > 0.2 ? r16(Math.max(0.25, Math.min(spec.top.corner, cornerMax))) : 0
+  const edgeFeatures: Feature[] = [
+    ...(bevel ? [{ kind: 'bevel' as const, ...bevel }] : []),
+    ...(roundR ? [{ kind: 'roundover' as const, radius: roundR }] : []),
+    ...(cornerR ? [{ kind: 'corners' as const, radius: cornerR }] : [])
+  ]
   const topFeatures: Feature[] = [
     ...(nB > 1 ? [{ kind: 'seams' as const, boards: nB, boardW: pieceW / nB }] : []),
-    ...(bevel ? [{ kind: 'bevel' as const, ...bevel }] : [])
+    ...edgeFeatures
   ]
   const topNotes = [
     split ? `${n} separate pieces with a ${fmtIn(g)} gap between them${across ? ' across the width' : ' running the length'}. Use ${fmtIn(g)} spacers when you attach them.` : '',
     nB > 1 ? `Glue ${nB} boards edge to edge (${fmtIn(nB * bw)} wide), rip to ${fmtIn(pieceW)}, then cut to ${fmtIn(pieceL)}. Cut boards 2" long and trim after glue-up.` : '',
-    bevel ? `Bevel the underside of every outside edge: ${fmtIn(bevel.width)} in from the edge, leaving ${fmtIn(bevel.edge)} of edge showing.` : ''
+    bevel ? `Bevel the underside of every outside edge: ${fmtIn(bevel.width)} in from the edge, leaving ${fmtIn(bevel.edge)} of edge showing.` : '',
+    cornerR ? `Round the ${ends ? '' : 'four '}outside corners to a ${fmtIn(cornerR)} radius${ends ? ' (on the end boards)' : ''}.` : '',
+    roundR ? `Round over the outside edges, top and bottom, with a ${fmtIn(roundR)} roundover bit.` : ''
   ].filter(Boolean).join(' ')
   const topName = split ? (across ? 'Top pieces' : 'Top planks') : 'Top'
   parts.push({
@@ -119,7 +130,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     const endStock = boardStock(tier, topT >= 1.4 ? 'thick' : 'thin', ends)
     parts.push({
       name: 'Breadboard ends', qty: 2, stock: { ...endStock, t: topT }, t: topT, w: r16(ends), l: r16(D),
-      make: endStock.w > ends + 0.05 ? 'rip' : 'as-is', features: bevel ? [{ kind: 'bevel', ...bevel }] : [],
+      make: endStock.w > ends + 0.05 ? 'rip' : 'as-is', features: edgeFeatures,
       notes: `Run across each end of the top, grain across the table. Join with 3/8" dowels every 6", glued only in the middle 6" so the top can move; ${split && !across ? 'they close off the ends of the gap.' : 'leave the outer dowels unglued.'}`,
       boxes: [box(0, 0, legH, ends, D, topT), box(W - ends, 0, legH, ends, D, topT)], base: true
     })
@@ -318,6 +329,8 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     nTop > 1 ? `Glue up the top${n > 1 ? ` pieces (${n}), each` : ''} from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.` : `Cut the top${n > 1 ? ` pieces (${n})` : ''} to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.`,
     ends ? 'Fit the breadboard ends across both ends of the top with dowels; glue only the middle dowels.' : '',
     bevel ? 'Cut the bevel on the underside of the top edges (table saw tilted, or a hand plane), then sand.' : '',
+    cornerR ? `Make a corner template from 1/4" plywood: draw a ${fmtIn(cornerR)} radius with a compass (or trace a can or lid of that size). Trace it on each outside corner, cut 1/16" outside the line with a jigsaw, then sand or flush-trim to the line.` : '',
+    roundR ? `Round over the outside edges of the top, top and bottom, with a ${fmtIn(roundR)} roundover bit in a router. Cut the corners first so the profile runs around them.` : '',
     spec.legs.style === 'turned' ? `Trim the bought legs to ${fmtIn(legH)}.`
       : spec.legs.style === 'panel' ? `Glue up the two end panels and cut them to ${fmtIn(Ly)} x ${fmtIn(legH)}.`
       : spec.legs.style === 'sled' ? 'Cut the sled posts, feet and top rails. Build each end frame: posts on the foot, top rail across, glued and screwed or doweled. Check it is square.'

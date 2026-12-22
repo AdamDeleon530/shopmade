@@ -144,3 +144,45 @@ describe('benches with sled or slab ends', () => {
     expect(isoMismatch(isoBoxes(plan), 160)).toBeLessThan(0.003)
   })
 })
+
+describe('rounded tops', () => {
+  const roundTop = (over: Record<string, unknown>) => ({ ...hacienda, top: { ...(hacienda as any).top, ...over } }) as typeof hacienda
+
+  it('rounds the four outside corners in the plan view and keeps the overall size', () => {
+    const plan = buildPlan(roundTop({ corner: 6 }), 'mid')
+    const top = orthoRects(plan, 'top').find(r => r.isTop)!
+    expect(top.poly?.length).toBeGreaterThan(30)
+    const xs = top.poly!.map(p => p[0]), ys = top.poly!.map(p => p[1])
+    expect(Math.min(...xs)).toBeCloseTo(0, 3); expect(Math.max(...xs)).toBeCloseTo(plan.spec.size.width, 3)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(plan.spec.size.depth, 3)
+    // The corner point itself is cut away
+    expect(top.poly!.some(([x, y]) => Math.abs(x) < 0.01 && Math.abs(y) < 0.01)).toBe(false)
+  })
+
+  it('draws the top as a rounded slab in the iso view', () => {
+    const plan = buildPlan(roundTop({ corner: 6 }), 'mid')
+    const top = isoBoxes(plan).find(b => /^Top/.test(b.name))!
+    expect(top.faces.map(f => f.side)).toEqual(['front', 'top'])
+    expect(top.faces[1]!.pts.length).toBeGreaterThan(30)
+  })
+
+  it('only rounds the outer corners of a split top', () => {
+    const plan = buildPlan(roundTop({ corner: 4, split: { pieces: 2, gap: 0.5, dir: 'along' } }), 'mid')
+    const tops = orthoRects(plan, 'top').filter(r => r.isTop)
+    // each plank has 2 rounded corners (9 points each) and 2 sharp ones
+    for (const t of tops) expect(t.poly!.length).toBe(2 * 9 + 2)
+  })
+
+  it('rounds the edge over in the front view', () => {
+    const plan = buildPlan(roundTop({ edge: 'round' }), 'mid')
+    const top = orthoRects(plan, 'front').find(r => r.isTop)!
+    expect(top.poly?.length).toBe(28)
+    expect(plan.parts.find(p => p.name === 'Top')!.notes).toMatch(/roundover/)
+  })
+
+  it('tells the builder how to cut the corners', () => {
+    const plan = buildPlan(roundTop({ corner: 6 }), 'mid')
+    expect(plan.parts.find(p => p.name === 'Top')!.notes).toMatch(/6" radius/)
+    expect(plan.steps.join(' ')).toMatch(/template/)
+  })
+})

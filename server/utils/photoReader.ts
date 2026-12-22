@@ -49,7 +49,7 @@ Describe only what the photos show:
   Legs or supports: how many and what kind (posts, sled, trestle, slab, pedestal); width at the top and at the floor
   compared (a narrower foot means tapered); lean (straight, toward the ends, the sides or the corners) and roughly how
   many degrees; at the corners or set in; turned profile or blocks; how they meet the top (apron, corner block, cleat).
-  Top: thickness compared with the legs; edge (square, chamfer, bevel underneath, round: look at the closest end or side
+  Top: corners seen from above (sharp, or rounded and about how big a radius); thickness compared with the legs; edge (square, chamfer, bevel underneath, round: look at the closest end or side
   view; a flat face with crisp corners is square, and curves behind the top belong to chairs or other pieces); one piece, glued boards,
   planks with a gap (along or across), boards across the ends; leaves.
   Frame: apron (height, set back or flush), stretchers, shelf, drawers, doors.

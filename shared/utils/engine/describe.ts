@@ -28,7 +28,8 @@ export function describeDesign(spec: DesignSpec, plan?: Plan): Description[] {
     const parts = [`${fmtIn(t.thick ?? 1.5)} thick`]
     if (t.split) parts.push(`${t.split.pieces} ${t.split.dir === 'along' ? 'planks' : 'pieces'} with a ${fmtIn(t.split.gap)} gap ${t.split.dir === 'along' ? 'running the length' : 'across the width'}`)
     if (t.ends) parts.push(`${fmtIn(t.ends)} boards across each end`)
-    parts.push(t.edge === 'bevel' ? 'beveled underneath at the edge' : 'square edge')
+    parts.push(t.edge === 'bevel' ? 'beveled underneath at the edge' : t.edge === 'round' ? 'rounded edge' : 'square edge')
+    if (t.corner && t.corner > 0.2) parts.push(`corners rounded to a ${fmtIn(t.corner)} radius`)
     parts.push(`overhangs ${fmtIn(t.overhangEnd)} at the ends and ${fmtIn(t.overhangSide)} at the sides`)
     out.push({ label: 'Top', text: parts.join(', ') })
     const frame = [spec.apron ? `${fmtIn(spec.apron.height)} apron` : '', spec.lowerShelf ? `lower shelf ${fmtIn(spec.lowerShelf.height)} up` : '', spec.stretchers !== 'none' ? `${spec.stretchers === 'H' ? 'H-' : 'end '}stretchers` : ''].filter(Boolean)

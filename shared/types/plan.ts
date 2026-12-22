@@ -39,8 +39,10 @@ export interface TableSpec {
   size: Size
   top: {
     boards: 'wide' | 'narrow', overhangEnd: number, overhangSide: number, thick?: number
-    /** Underside bevel around the edge, as in many modern tables */
-    edge?: 'square' | 'bevel'
+    /** Edge profile: square, underside bevel (thin-looking modern edge) or rounded over (soft, rounded edge) */
+    edge?: 'square' | 'bevel' | 'round'
+    /** Radius of the top's outside corners seen from above, inches (0 or absent: sharp corners) */
+    corner?: number
     /**
      * A top in separate pieces with a gap between them. across: the gap runs across the width
      * (pieces end to end, like a split or two-piece top); along: gaps run the length (planks).
@@ -91,6 +93,10 @@ export type Feature =
   | { kind: 'turned', shape: LegShape }
   | { kind: 'tapered', start: number, foot: number, splay?: number, splayDir?: 'length' | 'depth' | 'both' }
   | { kind: 'bevel', width: number, edge: number }
+  /** Outside corners of the top cut to this radius, seen from above */
+  | { kind: 'corners', radius: number }
+  /** Edges rounded over top and bottom with this radius */
+  | { kind: 'roundover', radius: number }
   | { kind: 'tenon', length: number, thick: number, width: number }
   | { kind: 'mortise', face: string, fromTop: number, length: number, thick: number, depth: number, fromOutside: number, for: string }
   | { kind: 'pocket', perEnd: number }

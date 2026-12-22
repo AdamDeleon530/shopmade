@@ -128,6 +128,8 @@ const leg = computed(() => {
           <path :d="`M${flat.rx + flat.ten + flat.endL + 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
           <path :d="`M${flat.rx + flat.ten + flat.endL + flat.gap - 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
         </template>
+        <!-- rounded corners: drawn true on a one-piece top; planks and end boards say which corners in their notes -->
+        <rect v-if="f('corners') && part.name === 'Top' && !flat.broken && !flat.ten" :x="flat.rx" :y="flat.ry" :width="flat.rw" :height="flat.rh" :rx="Math.min(f('corners')!.radius * flat.k, flat.rh / 2)" class="bp-part" />
         <!-- glue seams -->
         <template v-if="f('seams')">
           <path v-for="i in f('seams')!.boards - 1" :key="i" :d="`M${flat.rx} ${flat.ry + (flat.rh * i) / f('seams')!.boards}h${flat.rw}`" class="bp-seam" />
