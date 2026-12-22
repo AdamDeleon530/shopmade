@@ -19,12 +19,13 @@ export interface Rect2 {
 }
 export interface Bounds { minX: number, minY: number, maxX: number, maxY: number }
 
-interface Placed { b: Box, letter: string, name: string, shape?: Feature }
+interface Placed { b: Box, letter: string, name: string, shape?: Feature, bracket?: Extract<Feature, { kind: 'bracket' }> }
 
 export function placedBoxes(plan: Plan): Placed[] {
   return plan.parts.filter(p => p.base).flatMap(p => {
     const shape = p.features?.find(f => f.kind === 'turned' || f.kind === 'tapered')
-    return p.boxes.map(b => ({ b, letter: p.letter, name: p.name, shape }))
+    const bracket = p.features?.find(f => f.kind === 'bracket') as Extract<Feature, { kind: 'bracket' }> | undefined
+    return p.boxes.map(b => ({ b, letter: p.letter, name: p.name, shape, bracket }))
   })
 }
 
@@ -84,6 +85,22 @@ function roundedSlab(u0: number, du: number, zb: number, zt: number, r: number, 
   return pts
 }
 
+/**
+ * A curved bracket seen from the front: full height against the leg, the top along the apron's underside,
+ * and a cove curving from the foot of the bracket up to the apron. legOnLeft: the leg is at the left end.
+ */
+export function bracketProfile(u0: number, du: number, z0: number, dz: number, legOnLeft: boolean, _f: { length: number, height: number }): Array<[number, number]> {
+  const n = 12, pts: Array<[number, number]> = []
+  // Leg side at local 0, far end at du: points from the bracket's foot at the leg, curving up to the apron
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n) * Math.PI / 2
+    const lx = du - du * Math.cos(t), lz = z0 + dz * Math.sin(t)
+    pts.push([legOnLeft ? u0 + lx : u0 + du - lx, lz])
+  }
+  const top = z0 + dz
+  return legOnLeft ? [...pts, [u0, top]] : [...pts, [u0 + du, top]]
+}
+
 // ---------------------------------------------------------------- leg shapes
 
 /** Half-width of a turned leg at height z (0 at the floor), as a fraction of the square size */
@@ -107,7 +124,32 @@ export function turnedHalf(shape: LegShape, z: number, L: number): number {
  * Silhouette of a shaped leg seen from the front or side: horizontal position u (from the leg's
  * left edge in that view) against height z. `insideRight` says which edge tapers.
  */
+/** Width of a tapered leg at height fraction a (0 floor, 1 top), as a fraction of its top size */
+export function taperWidth(shape: Extract<Feature, { kind: 'tapered' }>, a: number): number {
+  const w = shape.widths
+  if (w?.length) {
+    for (let i = 1; i < w.length; i++) if (a <= w[i]!.at) { const p = w[i - 1]!, q = w[i]!; return p.size + (q.size - p.size) * (q.at > p.at ? (a - p.at) / (q.at - p.at) : 0) }
+    return w[w.length - 1]!.size
+  }
+  return a >= shape.start ? 1 : shape.foot + (1 - shape.foot) * (a / shape.start)
+}
+
+/** An oval leg is this much narrower seen from the side than from the front */
+export const OVAL = 0.72
+
 export function legSilhouette(shape: Feature, s: number, L: number, insideRight: boolean, view: 'front' | 'side' = 'front'): Array<[number, number]> {
+  if (shape.kind === 'tapered' && (shape.widths?.length || shape.section)) {
+    // Measured or shaped legs: symmetric about a center line that leans out toward the foot in the views it leans in
+    const leans = !!shape.splay && (shape.splayDir ?? 'both') !== (view === 'front' ? 'depth' : 'length')
+    const off = leans ? L * Math.tan(shape.splay! * Math.PI / 180) * (insideRight ? -1 : 1) : 0
+    const k = shape.section === 'oval' && view === 'side' ? OVAL : 1
+    const n = 24, right: Array<[number, number]> = [], left: Array<[number, number]> = []
+    for (let i = 0; i <= n; i++) {
+      const a = i / n, half = (s * k * taperWidth(shape, a)) / 2, c = s / 2 + off * (1 - a)
+      right.push([c + half, a * L]); left.push([c - half, a * L])
+    }
+    return [...right, ...left.reverse()]
+  }
   const leansHere = shape.kind === 'tapered' && !!shape.splay && (shape.splayDir ?? 'both') !== (view === 'front' ? 'depth' : 'length')
   if (shape.kind === 'tapered' && shape.splay && !leansHere) {
     // Leans the other way: from this side it is straight, tapered evenly
@@ -153,12 +195,16 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
   const topLetters = new Set(plan.parts.filter(p => /^Top( pieces| planks)?$|^Breadboard ends$/.test(p.name)).map(p => p.letter))
   const tShape = topShape(plan)
   const seamF = top?.features?.find(f => f.kind === 'seams') as Extract<Feature, { kind: 'seams' }> | undefined
-  return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape }) => {
+  return all.slice().sort((a, c) => key(a) - key(c)).map(({ b, letter, name, shape, bracket }) => {
     const isTop = topLetters.has(letter)
     if (view === 'top') {
       const rr: Rect2 = { x: b.x, y: -(b.y + b.dy), w: b.dx, h: b.dy, letter, name, isTop,
         seams: letter === top?.letter && seamF ? Array.from({ length: seamF.boards - 1 }, (_, i) => -(b.y + (i + 1) * seamF.boardW)) : undefined }
       if (tShape?.corner && tShape.letters.has(letter)) rr.poly = plateOutline(b, tShape).map(([x, y]) => [x, -y])
+      if (shape?.kind === 'tapered' && (shape.section === 'round' || shape.section === 'oval')) {
+        const cx = b.x + b.dx / 2, cy = b.y + b.dy / 2, rx = b.dx / 2, ry = (b.dy / 2) * (shape.section === 'oval' ? OVAL : 1)
+        rr.poly = Array.from({ length: 24 }, (_, i) => { const t = (i / 24) * 2 * Math.PI; return [cx + rx * Math.cos(t), -(cy + ry * Math.sin(t))] as [number, number] })
+      }
       return rr
     }
     const u0 = view === 'front' ? b.x : b.y, du = view === 'front' ? b.dx : b.dy
@@ -175,6 +221,7 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
       const left = Math.abs(u0 - lo) < 0.01, right = Math.abs(u0 + du - hi) < 0.01
       if (left || right) r.poly = roundedSlab(u0, du, b.z, b.z + b.dz, Math.min(tShape.round, b.dz / 2), left, right)
     }
+    if (bracket && view === 'front') r.poly = bracketProfile(u0, du, b.z, b.dz, b.x + b.dx / 2 < W / 2, bracket).map(([u, z]) => [u, -z])
     if (shape) {
       const insideRight = view === 'front' ? b.x + b.dx / 2 < W / 2 : b.y + b.dy / 2 < D / 2
       r.poly = legSilhouette(shape, du, b.dz, insideRight, view).map(([u, z]) => [u0 + u, -(b.z + z)])
@@ -231,6 +278,22 @@ function facesOf(b: Box, shape?: Feature, center?: { x: number, y: number }): Is
       ...facesOf({ ...b, z: b.z + zt, dz: L - zt })
     ]
   }
+  if (shape?.kind === 'tapered' && (shape.section || shape.widths?.length) && center) {
+    // Sample the leg along its axis and take the outline around all the cross-sections
+    const L = b.dz, off = shape.splay ? L * Math.tan(shape.splay * Math.PI / 180) : 0
+    const d = shape.splayDir ?? 'both'
+    const ox = !off || d === 'depth' ? 0 : (b.x + b.dx / 2 < center.x ? -1 : 1) * off
+    const oy = !off || d === 'length' ? 0 : (b.y + b.dy / 2 < center.y ? -1 : 1) * off
+    const sec = shape.section ?? 'square', pts: Array<[number, number]> = []
+    for (let i = 0; i <= 16; i++) {
+      const a = i / 16, w = taperWidth(shape, a)
+      const cx = b.x + b.dx / 2 + ox * (1 - a), cy = b.y + b.dy / 2 + oy * (1 - a), z = b.z + a * L
+      const rx = (b.dx * w) / 2, ry = (b.dy * w) / 2 * (sec === 'oval' ? OVAL : 1)
+      if (sec === 'square') for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pts.push(iso(cx + sx! * rx, cy + sy! * ry, z))
+      else for (let j = 0; j < (sec === 'octagon' ? 8 : 20); j++) { const t = (j / (sec === 'octagon' ? 8 : 20)) * 2 * Math.PI + (sec === 'octagon' ? Math.PI / 8 : 0); pts.push(iso(cx + rx * Math.cos(t), cy + ry * Math.sin(t), z)) }
+    }
+    return [{ side: 'round', pts: convexHull(pts) }]
+  }
   if (shape?.kind === 'tapered' && shape.splay && center) {
     const L = b.dz, off = L * Math.tan(shape.splay * Math.PI / 180), fw = b.dx * shape.foot
     const d = shape.splayDir ?? 'both'
@@ -270,6 +333,15 @@ function slabFaces(b: Box, t: TopShape): IsoFace[] {
   const o = plateOutline(b, t)
   const up = o.map(([x, y]) => iso(x, y, b.z + b.dz)), down = o.map(([x, y]) => iso(x, y, b.z))
   return [{ side: 'front', pts: convexHull([...up, ...down]) }, { side: 'top', pts: up }]
+}
+
+function bracketFaces(b: Box, center: { x: number, y: number }): IsoFace[] {
+  const prof = bracketProfile(b.x, b.dx, b.z, b.dz, b.x + b.dx / 2 < center.x, { length: b.dx, height: b.dz })
+  const Y = b.y + b.dy, Z = b.z + b.dz
+  return [
+    { side: 'front', pts: prof.map(([x, z]) => iso(x, b.y, z)) },
+    { side: 'top', pts: [iso(b.x, b.y, Z), iso(b.x + b.dx, b.y, Z), iso(b.x + b.dx, Y, Z), iso(b.x, Y, Z)] }
+  ]
 }
 
 function convexHull(pts: Array<[number, number]>): Array<[number, number]> {
@@ -313,7 +385,7 @@ export function isoBoxes(plan: Plan, explode = false): IsoBox[] {
     const d = moved?.get(p.letter) ?? [0, 0, 0]
     const b = { ...p.b, x: p.b.x + d[0] * Math.sign(p.b.x + p.b.dx / 2 - center.x || 1), y: p.b.y + d[1] * Math.sign(p.b.y + p.b.dy / 2 - center.y || 1), z: p.b.z + d[2] }
     const c = { x: center.x + (b.x - p.b.x), y: center.y + (b.y - p.b.y) }
-    const faces = tShape?.corner && tShape.letters.has(p.letter) ? slabFaces(b, { ...tShape, minX: tShape.minX + (b.x - p.b.x), maxX: tShape.maxX + (b.x - p.b.x), minY: tShape.minY + (b.y - p.b.y), maxY: tShape.maxY + (b.y - p.b.y) }) : facesOf(b, p.shape, c)
+    const faces = p.bracket ? bracketFaces(b, center) : tShape?.corner && tShape.letters.has(p.letter) ? slabFaces(b, { ...tShape, minX: tShape.minX + (b.x - p.b.x), maxX: tShape.maxX + (b.x - p.b.x), minY: tShape.minY + (b.y - p.b.y), maxY: tShape.maxY + (b.y - p.b.y) }) : facesOf(b, p.shape, c)
     return { letter: p.letter, name: p.name, b, faces, hull: hullOf(b) }
   })
   const n = items.length

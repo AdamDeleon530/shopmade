@@ -48,7 +48,8 @@ Describe only what the photos show:
   shots over room scenes):
   Legs or supports: how many and what kind (posts, sled, trestle, slab, pedestal); width at the top and at the floor
   compared (a narrower foot means tapered); lean (straight, toward the ends, the sides or the corners) and roughly how
-  many degrees; at the corners or set in; turned profile or blocks; how they meet the top (apron, corner block, cleat).
+  many degrees; at the corners or set in; cross-section (square with sharp corner lines, round, oval, eight-sided);
+  turned profile or blocks; how they meet the top (apron, corner block, cleat, a curved bracket or flare into the rail).
   Top: corners seen from above (sharp, or rounded and about how big a radius); thickness compared with the legs; edge (square, chamfer, bevel underneath, round: look at the closest end or side
   view; a flat face with crisp corners is square, and curves behind the top belong to chairs or other pieces); one piece, glued boards,
   planks with a gap (along or across), boards across the ends; leaves.

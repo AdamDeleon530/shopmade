@@ -186,3 +186,43 @@ describe('rounded tops', () => {
     expect(plan.steps.join(' ')).toMatch(/template/)
   })
 })
+
+describe('shaped legs', () => {
+  const legSpec = (shape: Record<string, unknown>) => ({ ...hacienda, legs: { style: 'tapered', inset: 0, size: 2.25, shape: { topBlock: 0, footBlock: 0, taperStart: 1, foot: 0.65, ...shape } } }) as typeof hacienda
+
+  it('round legs are drawn round in plan and as one outline in the iso view', () => {
+    const plan = buildPlan(legSpec({ section: 'round', splay: 6, splayDir: 'both' }), 'mid')
+    const leg = orthoRects(plan, 'top').find(r => /^Legs/.test(r.name))!
+    expect(leg.poly?.length).toBe(24)
+    const iso = isoBoxes(plan).filter(b => /^Legs/.test(b.name))
+    expect(iso.every(b => b.faces.length === 1 && b.faces[0]!.side === 'round')).toBe(true)
+    const legPart = plan.parts.find(p => /^Legs/.test(p.name))!
+    expect(legPart.name).toBe('Legs (round, splayed, tapered)')
+    expect(legPart.notes).toMatch(/spokeshave/)
+    expect(plan.steps.join(' ')).toMatch(/round/)
+  })
+
+  it('a measured outline sets the leg drawing, narrowing to the measured foot', () => {
+    const widths = [{ at: 0, size: 0.6 }, { at: 0.5, size: 0.9 }, { at: 1, size: 1 }]
+    const plan = buildPlan(legSpec({ widths }), 'mid')
+    const f = plan.parts.find(p => /^Legs/.test(p.name))!.features!.find(x => x.kind === 'tapered') as any
+    expect(f.widths).toEqual(widths)
+    expect(f.foot).toBe(0.6)
+    const front = orthoRects(plan, 'front').find(r => /^Legs/.test(r.name))!
+    const ys = front.poly!.map(p => p[1]), floor = Math.max(...ys)
+    const atFloor = front.poly!.filter(p => Math.abs(p[1] - floor) < 1e-6).map(p => p[0])
+    expect(Math.max(...atFloor) - Math.min(...atFloor)).toBeCloseTo(2.25 * 0.6, 2)
+  })
+
+  it('brackets join each leg to the long aprons, curved in the front view', () => {
+    const plan = buildPlan(legSpec({ bracket: { length: 4, height: 2.5 } }), 'mid')
+    const br = plan.parts.find(p => p.name === 'Leg brackets')!
+    expect(br.qty).toBe(4)
+    expect(br.boxes).toHaveLength(4)
+    const front = orthoRects(plan, 'front').filter(r => r.name === 'Leg brackets')
+    expect(front.every(r => (r.poly?.length ?? 0) > 10)).toBe(true)
+    // Every bracket touches a leg's inside face
+    const legs = plan.parts.find(p => /^Legs/.test(p.name))!.boxes
+    for (const b of br.boxes) expect(legs.some(l => Math.abs(l.x + l.dx - b.x) < 1e-6 || Math.abs(b.x + b.dx - l.x) < 1e-6)).toBe(true)
+  })
+})

@@ -30,6 +30,12 @@ export interface LegShape {
   splay?: number
   /** Which way they lean: out along the length (A-frame seen from the front), the depth, or both toward the corner */
   splayDir?: 'length' | 'depth' | 'both'
+  /** Cross-section: square (default), round, oval (wider seen from the front than the side) or octagon */
+  section?: 'square' | 'round' | 'oval' | 'octagon'
+  /** Measured outline: the leg's width at heights from the floor (at 0) to the top (at 1), as fractions of its top size */
+  widths?: Array<{ at: number, size: number }>
+  /** Curved brackets from the top of each leg along the long aprons, inches: how far they reach and how tall they are at the leg */
+  bracket?: { length: number, height: number }
 }
 
 export interface TableSpec {
@@ -91,7 +97,9 @@ export type DesignSpec = (TableSpec | CaseSpec) & {
  */
 export type Feature =
   | { kind: 'turned', shape: LegShape }
-  | { kind: 'tapered', start: number, foot: number, splay?: number, splayDir?: 'length' | 'depth' | 'both' }
+  | { kind: 'tapered', start: number, foot: number, splay?: number, splayDir?: 'length' | 'depth' | 'both', section?: LegShape['section'], widths?: LegShape['widths'] }
+  /** A curved bracket: full height at the leg, curving up to nothing at `length` along the apron */
+  | { kind: 'bracket', length: number, height: number }
   | { kind: 'bevel', width: number, edge: number }
   /** Outside corners of the top cut to this radius, seen from above */
   | { kind: 'corners', radius: number }

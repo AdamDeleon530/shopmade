@@ -6,6 +6,7 @@ import type { Size } from '#shared/types/plan'
 import type { DesignResult } from '../../shared/types/plan'
 import { applyStoreNumbers, writeDesign, type StoreMeasure } from '../utils/specWriter'
 import { matchCheck } from '../utils/matchCheck'
+import { applyLegMeasures, legMeasureLines, measureLegs, type LegMeasure } from '../utils/legMeasure'
 import { buildPlan } from '../../shared/utils/engine/plan'
 import { fetchImage, imageFromDataUrl, type LoadedImage } from '../utils/safeFetch'
 import { normalizeDecisions } from '../utils/photoReader'
@@ -39,7 +40,7 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   const s = body.size
   const size: Size | undefined = s && okIn(s.width) && okIn(s.depth) && okIn(s.height) ? { width: s.width, depth: s.depth, height: s.height } : undefined
   const piece = typeof body.piece === 'string' ? body.piece.slice(0, 60) : undefined
-  const key = createHash('sha256').update(JSON.stringify({ v: 10, check: row.id, answers, size, piece })).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify({ v: 11, check: row.id, answers, size, piece })).digest('hex')
 
   const [hit] = await db.select().from(schema.designs).where(eq(schema.designs.key, key)).limit(1)
   if (hit) return { ...(hit.spec as DesignResult), cached: true }
@@ -87,15 +88,24 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   try {
     const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 })
     const model = String(config.photoModel)
+    // Measure the legs from the photos with code while the first design is written (needs the height)
+    const legsFor = (h: number) => measureLegs(client, model, photos, h).catch(() => [] as LegMeasure[])
+    const legsEarly = knownSize && photos.length ? legsFor(knownSize.height) : undefined
     const input = { title, check, answers, size: knownSize, piece, measurements, images: photos, drawings }
     result = applyStoreNumbers(await writeDesign(client, model, input), storeMeasures)
+    const legMeasures = legsEarly ? await legsEarly : 'spec' in result && photos.length ? await legsFor(result.spec.size.height) : []
+    if (legMeasures.length) {
+      console.info('[design] legs measured', JSON.stringify(legMeasures.map(m => ({ view: m.view, top: m.topIn, foot: m.footIn, lean: m.leanDeg, conf: m.confidence }))))
+      input.measurements = [...measurements, ...legMeasureLines(legMeasures)]
+      result = applyLegMeasures(result, legMeasures)
+    }
     // Draw it, compare the drawing with the photos, and correct it: up to two rounds
     if ('spec' in result && photos.length) {
       try {
         const fixed: string[] = []
         let check = await matchCheck(client, model, photos, buildPlan(result.spec, 'mid'), drawings, measurements)
         for (let round = 0; round < 2 && check.fixes.length && check.score < 90; round++) {
-          const again = applyStoreNumbers(await writeDesign(client, model, { ...input, corrections: [...fixed, ...check.fixes] }), storeMeasures)
+          const again = applyLegMeasures(applyStoreNumbers(await writeDesign(client, model, { ...input, corrections: [...fixed, ...check.fixes] }), storeMeasures), legMeasures)
           if (!('spec' in again)) break
           result = again
           fixed.push(...check.fixes)

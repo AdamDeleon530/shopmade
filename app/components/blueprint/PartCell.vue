@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Feature, Part } from '#shared/types/plan'
 import { fmtIn } from '#shared/utils/engine/fraction'
-import { legSilhouette } from '#shared/utils/engine/draw'
+import { OVAL, bracketProfile, legSilhouette } from '#shared/utils/engine/draw'
 
 /**
  * One part, fully dimensioned. Legs stand upright with their profile and the mortises (dashed);
@@ -25,7 +25,8 @@ const notes = computed(() => {
   if (sm) out.push(`${sm.boards} boards about ${fmtIn(sm.boardW)} wide; dashed lines are glue seams.`)
   if (sl) out.push(`Space ${sl.count} boards ${fmtIn(sl.gap)} apart.`)
   for (const m of fs('mortise')) out.push(`Mortise for ${m.for}: ${fmtIn(m.thick)} x ${fmtIn(m.length)} x ${fmtIn(m.depth)} deep, ${fmtIn(m.fromTop)} from top, ${fmtIn(m.fromOutside)} from outside face.`)
-  if (props.part.notes && !t && !p && !d && !fs('mortise').length) out.push(props.part.notes)
+  // Leg notes are about shape (taper, lean, rounding), so they show beside the joinery notes
+  if (props.part.notes && ((!t && !p && !d && !fs('mortise').length) || upright.value)) out.push(props.part.notes)
   return out
 })
 /** Notes wrapped to the cell width, at most `max` lines */
@@ -74,7 +75,9 @@ const leg = computed(() => {
   const splay = shape?.kind === 'tapered' ? shape.splay ?? 0 : 0
   const cut = splay ? Math.tan(splay * Math.PI / 180) * p.w : 0
   const fw = shape?.kind === 'tapered' ? p.w * shape.foot : p.w
-  const outline: Array<[number, number]> | undefined = splay
+  const outline: Array<[number, number]> | undefined = shape?.kind === 'tapered' && (shape.widths?.length || shape.section)
+    ? legSilhouette({ ...shape, splay: 0 }, p.w, p.l, true)
+    : splay
     ? [[(p.w - fw) / 2, cut], [(p.w + fw) / 2, 0], [p.w, p.l - cut], [0, p.l]]
     : shape ? legSilhouette(shape, p.w, p.l, true) : undefined
   const poly = outline?.map(([u, z]) => `${lx + u * k},${ly + (p.l - z) * k}`).join(' ')
@@ -87,7 +90,8 @@ const leg = computed(() => {
   if (tp && !tp.splay) chain.push(p.l - tp.start * p.l)
   chain.push(p.l)
   const uniq = [...new Set(chain.map(c => Math.round(c * 16) / 16))].sort((a, b) => a - b).filter((v, i, a) => i === 0 || v - a[i - 1]! > 0.2)
-  return { k, lw, lh, lx, ly, poly, marks, chain: uniq.map(c => ly + c * k), real: uniq, splay }
+  const section = shape?.kind === 'tapered' ? shape.section ?? 'square' : 'square'
+  return { k, lw, lh, lx, ly, poly, marks, chain: uniq.map(c => ly + c * k), real: uniq, splay, section }
 })
 </script>
 
@@ -106,7 +110,13 @@ const leg = computed(() => {
       <rect v-for="(m, i) in leg.marks" :key="i" :x="m.x" :y="m.y" :width="Math.max(m.w, 2)" :height="m.h" class="bp-hidden" style="stroke: var(--bp-line)" />
       <BlueprintChain dir="v" :at="leg.lx + leg.lw + 30" :edge="leg.lx + leg.lw" :marks="leg.chain" :real="leg.real" />
       <BlueprintChain v-if="leg.chain.length > 2" dir="v" :at="leg.lx - 26" :edge="leg.lx" :marks="[leg.ly, leg.ly + leg.lh]" :real="[0, part.l]" />
-      <BlueprintChain dir="h" :at="leg.ly - 10" :edge="leg.ly" :marks="[leg.lx, leg.lx + leg.lw]" :real="[0, part.w]" :labels="['SQ']" />
+      <BlueprintChain dir="h" :at="leg.ly - 10" :edge="leg.ly" :marks="[leg.lx, leg.lx + leg.lw]" :real="[0, part.w]" :labels="[leg.section === 'round' ? 'DIA' : leg.section === 'oval' ? 'WIDE' : leg.section === 'octagon' ? 'ACROSS FLATS' : 'SQ']" />
+      <!-- cross-section at the top of the leg, beside the notes -->
+      <g v-if="leg.section !== 'square'" :transform="`translate(${x + w * 0.5 + 24}, ${Math.min(y + h - 40, y + 76 + noteLines.length * 14 + 30)})`">
+        <ellipse v-if="leg.section !== 'octagon'" cx="0" cy="0" :rx="Math.max(6, leg.lw / 2)" :ry="Math.max(6, leg.lw / 2) * (leg.section === 'oval' ? OVAL : 1)" class="bp-part" />
+        <polygon v-else :points="Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * 2 * Math.PI + Math.PI / 8, r = Math.max(6, leg.lw / 2) / Math.cos(Math.PI / 8); return `${r * Math.cos(a)},${r * Math.sin(a)}` }).join(' ')" class="bp-part" />
+        <text :x="Math.max(6, leg.lw / 2) + 10" y="4" class="bp-note">SECTION AT THE TOP ({{ leg.section.toUpperCase() }})</text>
+      </g>
       <template v-if="leg.splay">
         <text :x="leg.lx + leg.lw + 8" :y="leg.ly + 14" class="bp-dim-text">{{ leg.splay }}°</text>
         <text :x="leg.lx - 8" :y="leg.ly + leg.lh - 4" text-anchor="end" class="bp-dim-text">{{ leg.splay }}°</text>
@@ -116,6 +126,9 @@ const leg = computed(() => {
     <!-- Flat part -->
     <template v-else>
       <g>
+        <!-- curved bracket: its real outline -->
+        <polygon v-if="f('bracket')" :points="bracketProfile(0, part.l, 0, part.w, true, f('bracket')!).map(([u, z]) => `${flat.rx + u * flat.k},${flat.ry + flat.rh - z * flat.k}`).join(' ')" class="bp-part" />
+        <template v-if="!f('bracket')">
         <!-- left end -->
         <rect v-if="flat.ten" :x="flat.rx" :y="flat.ry + (flat.rh - flat.tw) / 2" :width="flat.ten" :height="flat.tw" class="bp-part" />
         <rect :x="flat.rx + flat.ten" :y="flat.ry" :width="flat.endL" :height="flat.rh" class="bp-part" />
@@ -123,8 +136,9 @@ const leg = computed(() => {
         <rect :x="flat.rx + flat.ten + flat.endL + flat.gap" :y="flat.ry" :width="flat.endL" :height="flat.rh" class="bp-part" />
         <rect v-if="flat.ten" :x="flat.rx + flat.ten + 2 * flat.endL + flat.gap" :y="flat.ry + (flat.rh - flat.tw) / 2" :width="flat.ten" :height="flat.tw" class="bp-part" />
         <!-- join the body when not broken; break marks when it is -->
-        <path v-if="!flat.broken" :d="`M${flat.rx + flat.ten + flat.endL} ${flat.ry + 1}v${flat.rh - 2}`" stroke="var(--bp-fill)" stroke-width="3" />
-        <template v-else>
+        </template>
+        <path v-if="!flat.broken && !f('bracket')" :d="`M${flat.rx + flat.ten + flat.endL} ${flat.ry + 1}v${flat.rh - 2}`" stroke="var(--bp-fill)" stroke-width="3" />
+        <template v-else-if="flat.broken">
           <path :d="`M${flat.rx + flat.ten + flat.endL + 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
           <path :d="`M${flat.rx + flat.ten + flat.endL + flat.gap - 4} ${flat.ry - 4}l-5 ${(flat.rh + 8) / 3}l10 ${(flat.rh + 8) / 3}l-5 ${(flat.rh + 8) / 3}`" class="bp-thin" />
         </template>

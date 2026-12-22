@@ -38,4 +38,9 @@ in every photo; a narrowing leg is tapered even when it is also angled.
 - Room photos make legs tiny; check close-ups and the dimension drawing. Store photo sets mix in other products and other
   versions (a different base): follow the dimension drawing.
 - A shadow can hide a taper; the inside edge converging toward the outside edge near the floor is the sign.
-- Small blocks at the top of angled legs are corner blocks or apron joints, not extra parts of the leg.`
+- Small blocks at the top of angled legs are corner blocks or apron joints, not extra parts of the leg.
+- Round legs: no sharp line down the leg; the light fades smoothly across it and the foot is a circle. Square legs show two
+  flat faces meeting at a crisp line. Round, tapered, splayed legs are the mid-century look; they are made square,
+  tapered, cut to eight sides, then rounded with a spokeshave and sanded, or turned on a lathe.
+- Brackets: a curved piece where the leg meets the apron, so the leg seems to flow into the rail. Full height against the
+  leg, curving up to nothing along the apron. Glued to both, with a screw up into the apron.`

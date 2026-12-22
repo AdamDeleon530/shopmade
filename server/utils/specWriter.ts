@@ -70,6 +70,11 @@ Read the photos for these, every time:
 - legSplay: if the legs lean outward (angled, splayed), how many degrees from plumb, usually 4 to 10. 0 when they stand straight.
   legSplayDir: "length" when they lean out toward the ends only (an A shape seen from the long side, straight seen from
   the end), "depth" when toward the sides only, "both" when toward the corners.
+- legSection: the leg's cross-section. "round" when the leg is a cylinder or cone (shading changes smoothly across it, no
+  corner line down its length, round foot); "oval" when round but clearly wider from one side; "octagon" for eight flat
+  faces; "square" (or leave it out) when you see flat faces meeting at a sharp line.
+- legBracket: when each leg meets the apron or top through a curved bracket or flare (the leg seems to sweep into the
+  rail with a curve), give how far the curve reaches along the apron and how tall it is at the leg, in inches.
 - topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
 - topEdge: "bevel" only when a photo clearly shows an angled face under the edge, or the store text (including words printed
   on the store's photos) says bevel, chamfer or undercut. "round" when the edge is visibly soft and rounded (a roundover or
@@ -115,6 +120,8 @@ const tool: Anthropic.Tool = {
           legInset: num, legSize: num, topThickness: num, legSplay: num,
           topEdge: { type: 'string', enum: ['square', 'bevel', 'round'] }, topCorner: num, topEnds: num,
           legSplayDir: { type: 'string', enum: ['length', 'depth', 'both'] },
+          legSection: { type: 'string', enum: ['square', 'round', 'oval', 'octagon'] },
+          legBracket: { type: 'object', properties: { length: num, height: num } },
           topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
           legTopBlock: num, legFootBlock: num,
           legProfile: { type: 'array', items: { type: 'object', properties: { at: num, size: num }, required: ['at', 'size'] } },
@@ -213,6 +220,8 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
     const legH = size.height - (spec.top.thick ?? 1.5)
     const shape = cleanShape(spec.legs.style, {
       topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot, splay: t.legSplay, splayDir: t.legSplayDir,
+      ...(['round', 'oval', 'octagon'].includes(t.legSection) ? { section: t.legSection } : {}),
+      ...(t.legBracket && Number(t.legBracket.length) > 0.5 && Number(t.legBracket.height) > 0.5 ? { bracket: { length: Number(t.legBracket.length), height: Number(t.legBracket.height) } } : {}),
       profile: Array.isArray(t.legProfile) ? t.legProfile.slice(0, 16) : undefined
     } as any, spec.apron ? (spec.apron.height + 0.5) / legH : 0.12)
     if (shape) spec.legs.shape = shape

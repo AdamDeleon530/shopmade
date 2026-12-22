@@ -47,13 +47,29 @@ export function cleanShape(style: TableSpec['legs']['style'], shape: LegShape | 
   }
   const splay = c(shape?.splay, 0, 12, 0)
   const splayDir = (['length', 'depth', 'both'] as const).includes(shape?.splayDir as any) ? shape!.splayDir! : 'both'
+  const section = (['round', 'oval', 'octagon'] as const).includes(shape?.section as any) ? shape!.section : undefined
+  const bracket = shape?.bracket && Number(shape.bracket.length) > 0.5 && Number(shape.bracket.height) > 0.5
+    ? { length: c(shape.bracket.length, 1, 12, 4), height: c(shape.bracket.height, 1, 10, 3) } : undefined
+  // A measured outline: widths from the floor up, smoothed into order; the top is 1 by definition
+  let widths = (shape?.widths ?? []).filter(p => p && Number.isFinite(p.at) && Number.isFinite(p.size))
+    .map(p => ({ at: c(p.at, 0, 1, 0), size: c(p.size, 0.25, 1.4, 1) })).sort((a, b) => a.at - b.at)
+  if (widths.length < 3) widths = []
+  else {
+    if (widths[0]!.at > 0) widths.unshift({ at: 0, size: widths[0]!.size })
+    const topSize = widths[widths.length - 1]!.size
+    if (widths[widths.length - 1]!.at < 1) widths.push({ at: 1, size: topSize })
+    const k = 1 / Math.max(...widths.map(w => w.size))
+    widths = widths.map(w => ({ at: w.at, size: Math.round(w.size * k * 1000) / 1000 }))
+  }
+  const extra = { ...(section ? { section } : {}), ...(widths.length ? { widths } : {}), ...(bracket ? { bracket } : {}) }
   if (style === 'tapered') {
     const taperStart = c(shape?.taperStart, 0.3, 1 - apronFrac, 1 - apronFrac - 0.03)
     // Splayed and tapered legs narrow over their whole length (the taper starts at the top)
-    const start = splay >= 1 ? 1 : taperStart
-    return { topBlock: 1 - start, footBlock: 0, taperStart: start, foot: c(shape?.foot, 0.35, 0.9, splay >= 1 ? 0.5 : 0.65), ...(splay >= 1 ? { splay, splayDir } : {}) }
+    const start = splay >= 1 || widths.length ? 1 : taperStart
+    const foot = widths.length ? Math.min(0.95, Math.max(0.3, widths[0]!.size)) : c(shape?.foot, 0.35, 0.9, splay >= 1 ? 0.5 : 0.65)
+    return { topBlock: 1 - start, footBlock: 0, taperStart: start, foot, ...(splay >= 1 ? { splay, splayDir } : {}), ...extra }
   }
-  if (style === 'square' && splay >= 1) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, splay, splayDir }
+  if (style === 'square' && (splay >= 1 || section || bracket)) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, ...(splay >= 1 ? { splay, splayDir } : {}), ...extra }
   return undefined
 }
 
@@ -116,7 +132,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     split ? `${n} separate pieces with a ${fmtIn(g)} gap between them${across ? ' across the width' : ' running the length'}. Use ${fmtIn(g)} spacers when you attach them.` : '',
     nB > 1 ? `Glue ${nB} boards edge to edge (${fmtIn(nB * bw)} wide), rip to ${fmtIn(pieceW)}, then cut to ${fmtIn(pieceL)}. Cut boards 2" long and trim after glue-up.` : '',
     bevel ? `Bevel the underside of every outside edge: ${fmtIn(bevel.width)} in from the edge, leaving ${fmtIn(bevel.edge)} of edge showing.` : '',
-    cornerR ? `Round the ${ends ? '' : 'four '}outside corners to a ${fmtIn(cornerR)} radius${ends ? ' (on the end boards)' : ''}.` : '',
+    cornerR ? `Round the ${ends ? '' : 'four '}outside corners: ${fmtIn(cornerR)} radius${ends ? ' (on the end boards)' : ''}.` : '',
     roundR ? `Round over the outside edges, top and bottom, with a ${fmtIn(roundR)} roundover bit.` : ''
   ].filter(Boolean).join(' ')
   const topName = split ? (across ? 'Top pieces' : 'Top planks') : 'Top'
@@ -155,7 +171,12 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const room = dir === 'length' ? oe : dir === 'depth' ? os : Math.min(oe, os)
   const maxSplay = Math.atan(Math.max(0, room - 0.5) / legH) * 180 / Math.PI
   const splay = shape?.splay ? Math.round(Math.min(shape.splay, maxSplay) * 2) / 2 : 0
-  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot!, ...(splay ? { splay, splayDir: dir } : {}) }] : []
+  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot!, ...(splay ? { splay, splayDir: dir } : {}), ...(shape.section ? { section: shape.section } : {}), ...(shape.widths ? { widths: shape.widths } : {}) }] : []
+  const section = shape?.section
+  const sectionNote = !section ? '' : section === 'octagon'
+    ? ' Shape the legs eight-sided: after tapering, take the four corners off at 45° (table saw or a router chamfer bit) so all eight faces match.'
+    : ` Shape the legs ${section === 'oval' ? 'oval (wider seen from the front than the side)' : 'round'}: taper them square first, then take the corners off at 45° to make them eight-sided, then round them with a spokeshave or rasp and sand. A lathe does it in one step if you have one.`
+  const curved = shape?.widths && shape.widths.some((w, i, a) => i > 0 && i < a.length - 1 && Math.abs(w.size - (a[0]!.size + (a[a.length - 1]!.size - a[0]!.size) * w.at)) > 0.04)
   const tanA = Math.tan(splay * Math.PI / 180)
   const axes = dir === 'both' ? 2 : 1
   const legLen = splay ? r16(legH * Math.sqrt(1 + axes * tanA * tanA)) : r16(legH)
@@ -191,13 +212,15 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   } else if (spec.legs.style !== 'L') {
     const post = postStock(tier)
     const stock = s > post.t + 0.05 ? { ...post, name: `${fmtIn(s, '')}" square leg blank (glued up)`, t: s, w: s } : s >= 2.4 ? post : boardStock(tier, 'thick', s)
-    const legName = splay ? (spec.legs.style === 'tapered' ? 'Legs (splayed, tapered)' : 'Legs (splayed)') : spec.legs.style === 'tapered' ? 'Legs (tapered)' : 'Legs'
+    const legWords = [section, splay ? 'splayed' : '', spec.legs.style === 'tapered' ? 'tapered' : ''].filter(Boolean)
+    const legName = legWords.length ? `Legs (${legWords.join(', ')})` : 'Legs'
     const taperNote = shape?.taperStart && shape.foot! < 1
-      ? (splay ? `Taper all four faces evenly from the top down to ${fmtIn(s * shape.foot!)} square at the foot.` : `Taper the two inside faces from ${fmtIn(legH * shape.taperStart)} above the floor down to ${fmtIn(s * shape.foot!)} at the foot.`) + ' Cut joinery before tapering.'
+      ? (curved ? `Taper all four faces from ${fmtIn(s)} at the top to ${fmtIn(s * shape.foot!)} at the foot, following the curve on the leg drawing (make a thin plywood pattern of it).`
+        : splay || shape.widths ? `Taper all four faces evenly from the top down to ${fmtIn(s * shape.foot!)}${shape.section ? '' : ' square'} at the foot.` : `Taper the two inside faces from ${fmtIn(legH * shape.taperStart)} above the floor down to ${fmtIn(s * shape.foot!)} at the foot.`) + ' Cut joinery before tapering.'
       : ''
     parts.push({ name: legName, qty: 4, stock, t: s, w: s, l: legLen, features: legFeatures,
       make: stock.t > s + 0.05 ? 'rip' : 'as-is',
-      notes: (taperNote + splayNote).trim() || undefined,
+      notes: (taperNote + splayNote + sectionNote).trim() || undefined,
       boxes: legX.flatMap(x => legY.map(y => box(x, y, 0, s, s, legH))), base: true })
   }
 
@@ -222,6 +245,15 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     if (spec.legs.style !== 'sled' && spec.legs.style !== 'panel') parts.push({ name: 'End aprons', qty: 2, stock, t: at, w: ah, l: r16(endShoulder + (mortise ? 2 * ten.end : 0)), features: jointFeatures(joinery, ten.end, at, ah),
       make: stock.w > ah + 0.05 ? 'rip' : 'as-is', notes: joinNote(joinery, ten.end),
       boxes: [box(oe + sb, os + s, z, at, endShoulder, ah), box(W - oe - sb - at, os + s, z, at, endShoulder, ah)], base: true })
+    // Curved brackets: from each leg's inside face along the long aprons, under them, full height at the leg
+    if (shape?.bracket && !['sled', 'panel', 'L'].includes(spec.legs.style)) {
+      const bl = r16(Math.min(shape.bracket.length, longShoulder / 3)), bh = r16(Math.min(shape.bracket.height, z * 0.35))
+      const bStock = boardStock(tier, 'thin', bh)
+      parts.push({ name: 'Leg brackets', qty: 4, stock: { ...stock, ...bStock, t: at }, t: at, w: bh, l: bl, make: bStock.w > bh + 0.05 ? 'rip' : 'as-is',
+        features: [{ kind: 'bracket', length: bl, height: bh }],
+        notes: `Trace the curve from a plywood pattern, cut with a jigsaw and sand to the line. Glue to the leg and under the apron; one screw up into the apron.`,
+        boxes: [os + sb, D - os - sb - at].flatMap(y => [box(oe + s, y, z - bh, bl, at, bh), box(W - oe - s - bl, y, z - bh, bl, at, bh)]), base: true })
+    }
   }
 
   // ---- lower shelf: rails front and back, boards across the depth between the legs
@@ -329,16 +361,18 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
     nTop > 1 ? `Glue up the top${n > 1 ? ` pieces (${n}), each` : ''} from ${nTop} boards. Alternate the growth rings. Flatten, then trim to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.` : `Cut the top${n > 1 ? ` pieces (${n})` : ''} to ${fmtIn(pieceL)} x ${fmtIn(pieceW)}.`,
     ends ? 'Fit the breadboard ends across both ends of the top with dowels; glue only the middle dowels.' : '',
     bevel ? 'Cut the bevel on the underside of the top edges (table saw tilted, or a hand plane), then sand.' : '',
-    cornerR ? `Make a corner template from 1/4" plywood: draw a ${fmtIn(cornerR)} radius with a compass (or trace a can or lid of that size). Trace it on each outside corner, cut 1/16" outside the line with a jigsaw, then sand or flush-trim to the line.` : '',
+    cornerR ? `Make a corner template from 1/4" plywood: draw the ${fmtIn(cornerR)} radius with a compass (or trace a can or lid of that size). Trace it on each outside corner, cut 1/16" outside the line with a jigsaw, then sand or flush-trim to the line.` : '',
     roundR ? `Round over the outside edges of the top, top and bottom, with a ${fmtIn(roundR)} roundover bit in a router. Cut the corners first so the profile runs around them.` : '',
     spec.legs.style === 'turned' ? `Trim the bought legs to ${fmtIn(legH)}.`
       : spec.legs.style === 'panel' ? `Glue up the two end panels and cut them to ${fmtIn(Ly)} x ${fmtIn(legH)}.`
       : spec.legs.style === 'sled' ? 'Cut the sled posts, feet and top rails. Build each end frame: posts on the foot, top rail across, glued and screwed or doweled. Check it is square.'
       : `Cut the legs to ${fmtIn(legH)}.`,
     splay ? `Cut the ${splay}° ${dir === 'both' ? 'compound ' : ''}angle at the top and foot of each leg.` : '',
+    section ? (section === 'octagon' ? 'Chamfer the four corners of each leg to make it eight-sided.' : `Shape each leg ${section}: corners off to eight sides, then spokeshave or rasp round and sand (or turn it on a lathe).`) : '',
     mortise ? 'Lay out and cut the mortises in the legs (see the leg drawing), then the tenons on the aprons and rails. Fit each joint.' : joinery === 'pocket' ? 'Drill pocket holes in each end of every apron and rail, on the inside face.' : joinery === 'dowels' ? 'Drill the dowel holes with a jig, matching each apron end to its leg.' : 'Pre-drill the screw holes through the legs.',
     shape?.taperStart && shape.foot! < 1 ? (splay ? 'Taper all four faces of each leg.' : 'Taper the two inside faces of each leg.') : '',
     endFrames ? '' : `Glue up the two end assemblies (legs, end aprons${stretcherInfo ? ', stretchers' : ''}) first. Let them dry.`,
+    shape?.bracket && postLegs && spec.apron ? 'Cut the four curved brackets from the pattern and glue them under the long aprons against the legs.' : '',
     `Join the ${endFrames ? (spec.legs.style === 'sled' ? 'two end frames' : 'two end panels') : 'end assemblies'} with the long aprons${shelfInfo ? ' and shelf rails' : ''}. Check that the base is square.`,
     spec.lowerShelf ? 'Fit the shelf boards on the rails with even gaps and screw them down.' : '',
     'Sand everything to 180 or 220 grit and ease the edges.',

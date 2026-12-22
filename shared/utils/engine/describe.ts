@@ -12,7 +12,10 @@ export function describeDesign(spec: DesignSpec, plan?: Plan): Description[] {
   const { width: W, depth: D, height: H } = spec.size
   out.push({ label: 'Overall', text: `${fmtIn(W)} long, ${fmtIn(D)} deep, ${fmtIn(H)} high` })
   if (spec.kind === 'table') {
-    const l = spec.legs, sh = l.shape, s = l.size
+    const l = spec.legs, s = l.size
+    // What was drawn wins over what was asked for (the engine limits the lean to what fits under the top)
+    const drawnLeg = plan?.parts.find(p => /^Legs/.test(p.name))?.features?.find(f => f.kind === 'tapered') as Extract<NonNullable<Plan['parts'][number]['features']>[number], { kind: 'tapered' }> | undefined
+    const sh = l.shape && drawnLeg ? { ...l.shape, splay: drawnLeg.splay, splayDir: drawnLeg.splayDir ?? l.shape.splayDir, foot: drawnLeg.foot } : l.shape
     let legs: string
     if (l.style === 'sled') legs = `Sled ends: at each end two ${s ? `${fmtIn(s)} ` : ''}posts on a floor runner, capped by a rail under the top`
     else if (l.style === 'panel') legs = `Solid slab ends${s ? `, ${fmtIn(s)} thick` : ''}`
@@ -21,7 +24,10 @@ export function describeDesign(spec: DesignSpec, plan?: Plan): Description[] {
     else {
       const taper = l.style === 'tapered' && sh?.foot && sh.foot < 1 && s ? `, ${fmtIn(s)} at the top tapering to ${fmtIn(s * sh.foot)} at the floor` : s ? `, ${fmtIn(s)} square` : ''
       const lean = sh?.splay ? `, leaning out ${sh.splay}° ${sh.splayDir === 'length' ? 'toward the ends' : sh.splayDir === 'depth' ? 'toward the sides' : 'toward the corners'}` : ''
-      legs = `4 ${l.style === 'tapered' ? 'tapered' : 'square'} legs${taper}${lean}`
+      const sec = sh?.section && sh.section !== 'square' ? `${sh.section} ` : ''
+      const taperR = sec ? taper.replace(' square', '') : taper
+      legs = `4 ${sec}${l.style === 'tapered' ? 'tapered' : sec ? '' : 'square'} legs${taperR}${lean}`.replace(/ +/g, ' ')
+      if (sh?.bracket) legs += ', curved brackets at the aprons'
     }
     out.push({ label: 'Legs', text: legs })
     const t = spec.top
@@ -29,7 +35,7 @@ export function describeDesign(spec: DesignSpec, plan?: Plan): Description[] {
     if (t.split) parts.push(`${t.split.pieces} ${t.split.dir === 'along' ? 'planks' : 'pieces'} with a ${fmtIn(t.split.gap)} gap ${t.split.dir === 'along' ? 'running the length' : 'across the width'}`)
     if (t.ends) parts.push(`${fmtIn(t.ends)} boards across each end`)
     parts.push(t.edge === 'bevel' ? 'beveled underneath at the edge' : t.edge === 'round' ? 'rounded edge' : 'square edge')
-    if (t.corner && t.corner > 0.2) parts.push(`corners rounded to a ${fmtIn(t.corner)} radius`)
+    if (t.corner && t.corner > 0.2) parts.push(`${fmtIn(t.corner)} radius corners`)
     parts.push(`overhangs ${fmtIn(t.overhangEnd)} at the ends and ${fmtIn(t.overhangSide)} at the sides`)
     out.push({ label: 'Top', text: parts.join(', ') })
     const frame = [spec.apron ? `${fmtIn(spec.apron.height)} apron` : '', spec.lowerShelf ? `lower shelf ${fmtIn(spec.lowerShelf.height)} up` : '', spec.stretchers !== 'none' ? `${spec.stretchers === 'H' ? 'H-' : 'end '}stretchers` : ''].filter(Boolean)

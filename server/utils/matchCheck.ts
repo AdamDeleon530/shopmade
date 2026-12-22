@@ -34,7 +34,8 @@ Compare the build, part by part:
 - overall proportions (length to height to depth)
 - supports: how many and what kind: four posts, sled frames (two uprights on a floor runner at each end), or solid slab
   ends. Extra or missing legs are the worst mistake. Then size, shape (square, tapered, turned profile, blocks at top and
-  foot), lean (splay), and where they sit (at the corners or set in). Compare each leg's width at the top with its width
+  foot), cross-section (square or round), curved brackets where legs meet the apron, lean (splay), and where they sit
+  (at the corners or set in). Compare each leg's width at the top with its width
   at the floor in both the photo and our drawing: a tapered leg drawn straight is a fix ("Legs taper from 3 inches at the
   top to about 1-1/2 inches at the floor").
 - top: corners (sharp or rounded, and how round), thickness, edge (square, rounded or beveled underneath: a flat edge face with crisp corners is square; chair backs and other
@@ -96,7 +97,7 @@ export async function matchCheck(client: Anthropic, model: string, photos: Loade
 
 function describe(s: DesignSpec): string {
   return JSON.stringify(s.kind === 'table'
-    ? { kind: s.kind, size: s.size, legs: { style: s.legs.style, size: s.legs.size }, top: s.top, apron: s.apron, lowerShelf: s.lowerShelf, stretchers: s.stretchers }
+    ? { kind: s.kind, size: s.size, legs: { style: s.legs.style, size: s.legs.size, shape: s.legs.shape && { section: s.legs.shape.section ?? 'square', foot: s.legs.shape.foot, splay: s.legs.shape.splay, splayDir: s.legs.shape.splayDir, bracket: s.legs.shape.bracket } }, top: s.top, apron: s.apron, lowerShelf: s.lowerShelf, stretchers: s.stretchers }
     : { kind: s.kind, size: s.size, base: s.base, top: s.top, bays: s.bays, shelves: s.shelves })
 }
 
