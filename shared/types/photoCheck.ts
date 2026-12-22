@@ -54,6 +54,8 @@ export interface PhotoReading {
 
 export interface PhotoCheck {
   id: string
+  /** Which version of the photo readers made it; older cached checks are read again */
+  readerVersion?: number
   item: string
   style: string
   /** Parts both readers agreed on (or the reconciler could settle from the evidence) */

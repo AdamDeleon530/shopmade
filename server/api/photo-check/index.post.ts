@@ -5,6 +5,8 @@ import type { ProductDimensions } from '#shared/types/product'
 import { fetchImage, imageFromDataUrl, type LoadedImage } from '../../utils/safeFetch'
 import { createHash } from 'node:crypto'
 import { desc } from 'drizzle-orm'
+/** Bump when the photo readers change in a way that should re-read cached store links */
+const READER_VERSION = 2
 import { readPhotos, reconcileReadings, reviewQuestions, sizeLine, type ReadingContext } from '../../utils/photoReader'
 
 interface Body {
@@ -48,7 +50,8 @@ export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: 
         .where(and(eq(schema.photoChecks.sourceUrl, url), gt(schema.photoChecks.createdAt, new Date(Date.now() - CACHE_DAYS * 864e5))))
         .orderBy(desc(schema.photoChecks.createdAt)).limit(1)
       // Only reuse checks the reviewer finished; older ones (before the reviewer) run again
-      if (hit?.result?.parts && Array.isArray(hit.result.decisions)) return { ...hit.result, cached: true }
+      // Only reuse checks made by the current readers (the reviewer, the part checklist, the woodworking reference)
+      if (hit?.result?.parts && Array.isArray(hit.result.decisions) && (hit.result.readerVersion ?? 1) >= READER_VERSION) return { ...hit.result, cached: true }
     }
   }
 
@@ -115,7 +118,7 @@ export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: 
     combined = await reconcileReadings(client, model, a, b, ctx)
     // The reviewer answers every question so the customer gets a finished plan
     const decisions = await reviewQuestions(client, model, images, combined.questions, combined.parts, ctx)
-    combined = { ...combined, decisions }
+    combined = { ...combined, decisions, readerVersion: READER_VERSION }
   } catch (e) {
     console.error('[photo-check]', e)
     throw createError({ statusCode: 502, statusMessage: 'The photo check didn\'t finish. Try again in a minute.' })
