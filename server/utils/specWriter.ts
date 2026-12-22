@@ -71,7 +71,8 @@ Read the photos for these, every time:
   legSplayDir: "length" when they lean out toward the ends only (an A shape seen from the long side, straight seen from
   the end), "depth" when toward the sides only, "both" when toward the corners.
 - topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
-- topEdge: "bevel" when the underside of the top's edge is cut at an angle so the edge looks thin; else "square".
+- topEdge: "bevel" only when a photo clearly shows an angled face under the edge, or the store text says bevel, chamfer
+  or undercut; otherwise "square". A thick flat edge face with crisp corners is square.
 - topSplit: when the top is in separate pieces with a visible gap between them, give the number of pieces, the gap in inches,
   and dir: "across" when the gap runs across the width (pieces end to end), "along" when gaps run the full length (planks).
 - topEnds: when a board runs across each end of the top (breadboard ends; stores sometimes call removable ones

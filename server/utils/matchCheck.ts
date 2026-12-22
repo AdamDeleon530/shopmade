@@ -37,7 +37,8 @@ Compare the build, part by part:
   foot), lean (splay), and where they sit (at the corners or set in). Compare each leg's width at the top with its width
   at the floor in both the photo and our drawing: a tapered leg drawn straight is a fix ("Legs taper from 3 inches at the
   top to about 1-1/2 inches at the floor").
-- top: thickness, edge (square or beveled underneath), overhangs, whether it is one piece or separate pieces with gaps
+- top: thickness, edge (square or beveled underneath: a flat edge face with crisp corners is square; chair backs and other
+  pieces behind the top are not part of its edge), overhangs, whether it is one piece or separate pieces with gaps
   (across the middle, or running the length), and boards across the ends (breadboard ends)
 - aprons, lower shelf (height, slats or solid), stretchers, drawers, doors and their layout
 
@@ -49,7 +50,10 @@ Compare the build, part by part:
   same piece.
 Sizes: when the store gives a drawing or measurements, check every number we use against them (overall size, end boards or
 leaves, gaps, leg size, top thickness, overhangs, heights). Any size off by more than 1/4 inch is a fix, with the store's number.
-Never invent differences, and never list color, finish or wood species.`
+Never invent differences, and never list color, finish or wood species.
+- Say the store lists something only when the store text or drawing given here actually says it. Never credit the store
+  for a detail you only saw, or think you saw, in a photo.
+`
 
 const tool: Anthropic.Tool = {
   name: 'record_match',

@@ -6,7 +6,7 @@ import { fetchImage, imageFromDataUrl, type LoadedImage } from '../../utils/safe
 import { createHash } from 'node:crypto'
 import { desc } from 'drizzle-orm'
 /** Bump when the photo readers change in a way that should re-read cached store links */
-const READER_VERSION = 2
+const READER_VERSION = 3
 import { readPhotos, reconcileReadings, reviewQuestions, sizeLine, type ReadingContext } from '../../utils/photoReader'
 
 interface Body {

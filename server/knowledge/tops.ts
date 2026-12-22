@@ -20,6 +20,11 @@ export const TOPS = `# 3. Tops and edges
 - Roundover: a quarter-round corner. Bullnose: fully rounded edge. Ogee: S-shaped decorative profile. Live edge: the
   tree's natural edge.
 - Judge the edge from a side or end view; from above, a bevel and a square edge look the same.
+- A bevel shows as an angled face under the edge, lit differently from the flat edge face. A tall, flat face of end grain
+  or edge grain with a crisp 90-degree corner top and bottom is a square edge, however thick it looks.
+- Curved shapes just below or behind a top are usually other furniture (chair backs, arms) or the apron, not the edge.
+  Trace each line to the piece it belongs to before calling the edge shaped.
+- Square is the default. Call an edge shaped only when a photo shows the shaped face clearly.
 
 ## Overhang conventions
 - Dining tables: 8 to 14 inches at the ends with leg-and-apron bases (seating at the ends needs knee room), 1 to 4 inches at
