@@ -3,7 +3,7 @@ import type { Plan } from '#shared/types/plan'
 import { inPolygon, isoBounds, isoBoxes } from '#shared/utils/engine/draw'
 
 /** The isometric, fitted into a cell. Faces are drawn in depth-buffer order (see isoBoxes). */
-const props = defineProps<{ plan: Plan, x: number, y: number, w: number, h: number, caption?: boolean, exploded?: boolean, balloons?: boolean }>()
+const props = defineProps<{ plan: Plan, x: number, y: number, w: number, h: number, caption?: boolean, exploded?: boolean, balloons?: boolean, letters?: boolean }>()
 const boxes = computed(() => isoBoxes(props.plan, props.exploded))
 const fit = computed(() => {
   const b = isoBounds(boxes.value)
@@ -37,7 +37,7 @@ const spots = computed(() => {
 <template>
   <g>
     <polygon v-for="(f, i) in faces" :key="i" :points="f.pts" class="bp-face" :class="f.side" />
-    <template v-for="s in spots" :key="s.letter">
+    <template v-for="s in letters === false ? [] : spots" :key="s.letter">
       <template v-if="balloons">
         <path :d="`M${s.x} ${s.y}l-16 -16`" class="bp-thin" />
         <circle :cx="s.x" :cy="s.y" r="1.8" style="fill: var(--bp-line)" />

@@ -1,4 +1,36 @@
 [
-  "https://nathanjames.com/products/natural-rattan-dining-table-set-8-chairs?variant=43470890074198",
-  "https://www.jossandmain.com/furniture/pdp/joss-main-adene-solid-wood-bench-fhnd7621.html?piid=126227992%2C126227995"
+  {
+    "url": "https://nathanjames.com/products/natural-rattan-dining-table-set-8-chairs?variant=43470890074198",
+    "name": "Nathan James extension table: splayed tapered legs, 17.9 in leaves, center slot",
+    "expect": {
+      "kind": "table",
+      "size.width": [103.9, 1],
+      "size.depth": [32.3, 0.75],
+      "size.height": [29.6, 0.5],
+      "legs.style": "tapered",
+      "legs.shape.splayDir": "length",
+      "legs.shape.splay": [7, 3],
+      "legs.shape.foot": [0.5, 0.2],
+      "legs.size": [3, 0.75],
+      "top.ends": [17.9, 0.5],
+      "top.split.dir": "along",
+      "top.edge": ["square", null],
+      "stretchers": "none",
+      "lowerShelf": null,
+      "floorSpread.length": [51.3, 0.5],
+      "floorSpread.depth": [26.8, 0.5]
+    }
+  },
+  {
+    "url": "https://www.jossandmain.com/furniture/pdp/joss-main-adene-solid-wood-bench-fhnd7621.html?piid=126227992%2C126227995",
+    "name": "Joss & Main Adene bench: sled legs, 85 x 15 x 18",
+    "expect": {
+      "kind": "table",
+      "use": "bench",
+      "size.width": [85, 1],
+      "size.depth": [15, 1],
+      "size.height": [18, 0.5],
+      "legs.style": "sled"
+    }
+  }
 ]

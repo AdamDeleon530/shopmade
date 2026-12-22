@@ -75,8 +75,9 @@ describe('readPhotos', () => {
     expect(text).toContain('image 1 is photo 3')
     expect(text).toContain('50 x 21 x 38 in')
     expect(a.calls[0].tool_choice).toEqual({ type: 'auto' })
-    expect(a.calls[0].system).toMatch(/Answer only by calling the record_reading tool/)
-    expect(a.calls[0].system).toMatch(/Never add a part you cannot see/)
+    expect(sysText(a.calls[0].system)).toMatch(/Answer only by calling the record_reading tool/)
+    expect(sysText(a.calls[0].system)).toMatch(/Never add a part you cannot see/)
+    expect(sysText(a.calls[0].system)).toMatch(/Splayed legs lean outward/) // the woodworking reference is in
   })
   it('reconcile sends both readings and returns numbered questions', async () => {
     const c = fakeClient({ item: 'cart', style: '', parts: [], upgrades: [], sizingObjects: [], questions: [{ question: 'Legs?', options: ['Post', 'L-shaped'], why: 'x', kind: 'readers-disagree' }] })
@@ -110,6 +111,10 @@ describe('store measurements reach the readers', () => {
 
 import { NOT_SURE } from '../server/utils/photoReader'
 
+/** The system prompt as text (it is sent as blocks: the cached knowledge base, then the instructions) */
+const sysText = (s: unknown) => (Array.isArray(s) ? s.map((b: any) => b.text).join('\n') : String(s))
+
+
 describe('questions a home builder can actually answer', () => {
   const combined = normalizeCombined({
     item: 'sideboard', style: '', parts: [], upgrades: [], sizingObjects: [],
@@ -138,7 +143,7 @@ describe('questions a home builder can actually answer', () => {
   it('tells both readers to plan with home-center stock', async () => {
     const c = fakeClient(cartReading)
     await readPhotos(c, 'm', [img('one')], {}, 'a')
-    expect(c.calls[0].system).toMatch(/home center/)
-    expect(c.calls[0].system).toMatch(/Never ask about veneer/)
+    expect(sysText(c.calls[0].system)).toMatch(/home center/)
+    expect(sysText(c.calls[0].system)).toMatch(/Never ask about veneer/)
   })
 })

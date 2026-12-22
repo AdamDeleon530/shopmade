@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import type { Confidence, Decision, OpenQuestion, PartReading, PhotoReading } from '../../shared/types/photoCheck'
 import type { LoadedImage } from './safeFetch'
 import { askTool } from './askTool'
+import { REVIEW_KNOWLEDGE } from '../knowledge'
 
 /** What we already know before looking: never ask the model to guess sizes. */
 export interface ReadingContext {
@@ -41,8 +42,16 @@ ${BUILDER}
 
 Describe only what the photos show:
 - Never add a part you cannot see. Extra stretchers, braces or a back a builder might want go under "upgrades", never "parts".
-- For every part, say how it is SHAPED and BUILT so it can be cut from standard stock. Legs in particular: solid square
-  post, turned, tapered, or L-shaped from two boards along an edge? Look for end grain, seams, reveals and shadow lines.
+- For every part, say how it is SHAPED and BUILT so it can be cut from standard stock. Look for end grain, seams, reveals
+  and shadow lines, and use the reference's terms.
+- Fill this checklist in the part's "shape" text, every item, from the clearest photo (close-ups and the white-background
+  shots over room scenes):
+  Legs or supports: how many and what kind (posts, sled, trestle, slab, pedestal); width at the top and at the floor
+  compared (a narrower foot means tapered); lean (straight, toward the ends, the sides or the corners) and roughly how
+  many degrees; at the corners or set in; turned profile or blocks; how they meet the top (apron, corner block, cleat).
+  Top: thickness compared with the legs; edge (square, chamfer, bevel underneath, round); one piece, glued boards,
+  planks with a gap (along or across), boards across the ends; leaves.
+  Frame: apron (height, set back or flush), stretchers, shelf, drawers, doors.
 - Count each kind of part carefully and say which photo numbers show it.
 - "material": the store-bought stock to build it from ("1x4 board", "2x2", "3/4 in plywood", "5/4 oak board",
   "1 in dowel"), picked to match how thick and wide the part looks.
@@ -164,7 +173,7 @@ export async function readPhotos(client: Anthropic, model: string, images: Loade
   }))
   content.push({ type: 'text', text: `${contextText(ctx, images.length, order)}\n\n${READER_ORDER[reader]}\nRecord your reading with the tool.` })
 
-  const input = await askTool(client, { model, max_tokens: 4000, system: READER_RULES, tools: [readingTool], messages: [{ role: 'user', content }] }, readingTool.name)
+  const input = await askTool(client, { model, max_tokens: 4000, system: READER_RULES, knowledge: REVIEW_KNOWLEDGE, tools: [readingTool], messages: [{ role: 'user', content }] }, readingTool.name)
   return normalizeReading(input)
 }
 
@@ -174,6 +183,7 @@ export async function reconcileReadings(client: Anthropic, model: string, a: Pho
     model,
     max_tokens: 4000,
     system: RECONCILE_RULES,
+    knowledge: REVIEW_KNOWLEDGE,
     tools: [reconcileTool],
     messages: [{
       role: 'user',
@@ -295,7 +305,7 @@ export async function reviewQuestions(client: Anthropic, model: string, images: 
   if (!questions.length) return []
   const content: Anthropic.ContentBlockParam[] = images.map(img => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } }))
   content.push({ type: 'text', text: `${contextText(ctx, images.length, images.map((_, i) => i + 1))}\n\nParts the readers agreed on:\n${JSON.stringify(parts)}\n\nQuestions:\n${JSON.stringify(questions.map(q => ({ id: q.id, question: q.question, options: q.options.filter(o => o !== NOT_SURE), why: q.why })))}` })
-  const input = await askTool(client, { model, max_tokens: 2000, system: REVIEWER_RULES, tools: [reviewTool], messages: [{ role: 'user', content }] }, reviewTool.name)
+  const input = await askTool(client, { model, max_tokens: 2000, system: REVIEWER_RULES, knowledge: REVIEW_KNOWLEDGE, tools: [reviewTool], messages: [{ role: 'user', content }] }, reviewTool.name)
   return normalizeDecisions(input, questions)
 }
 

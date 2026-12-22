@@ -268,10 +268,15 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   // ---- dimension chains for the drawings
   const dims: DimChain[] = []
   const vMarks = (h: number[]) => [...new Set(h.map(r16))].sort((a, b) => a - b)
+  // Splayed legs: their feet stand wider than their tops; store drawings give the spread at the floor
+  const offL = splay && dir !== 'depth' ? legH * tanA : 0, offD = splay && dir !== 'length' ? legH * tanA : 0
+  const footIn = splay && shape?.foot && shape.foot < 1 ? (s - s * shape.foot) / 2 : 0
+  const endsW = spec.top.ends ?? 0
   dims.push({ view: 'front', axis: 'h', side: 'above', row: 0, marks: [0, oe, W - oe, W], labels: [undefined, null, undefined] })
-  dims.push({ view: 'front', axis: 'h', side: 'above', row: 1, marks: [0, W], labels: ['OVERALL'] })
+  if (endsW) dims.push({ view: 'front', axis: 'h', side: 'above', row: 1, marks: [0, endsW, W - endsW, W], labels: [undefined, null, undefined] })
+  dims.push({ view: 'front', axis: 'h', side: 'above', row: endsW ? 2 : 1, marks: [0, W], labels: ['OVERALL'] })
   const legWord = endFrames ? 'ENDS' : 'LEGS'
-  dims.push({ view: 'front', axis: 'h', side: 'below', row: 0, marks: [oe, W - oe], labels: [`${legWord} OUTSIDE TO OUTSIDE`] })
+  dims.push({ view: 'front', axis: 'h', side: 'below', row: 0, marks: offL ? [oe - offL + footIn, W - oe + offL - footIn] : [oe, W - oe], labels: [offL ? `${legWord} O/S AT THE FLOOR` : `${legWord} OUTSIDE TO OUTSIDE`] })
   dims.push({ view: 'front', axis: 'h', side: 'inside', row: 0, at: legH * 0.5, marks: [oe + s, W - oe - s], labels: [`BETWEEN ${legWord}`] })
   dims.push({ view: 'front', axis: 'v', side: 'left', row: 0, marks: [0, H], labels: ['HEIGHT'] })
   const fv = [0, legH, H]
@@ -283,7 +288,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   dims.push({ view: 'front', axis: 'v', side: 'right', row: 0, marks: fm, labels: fm.slice(0, -1).map(m => fl[m] ?? (m === r16(legH) ? 'TOP' : undefined)) })
   dims.push({ view: 'side', axis: 'h', side: 'above', row: 0, marks: [0, os, D - os, D], labels: [undefined, null, undefined] })
   dims.push({ view: 'side', axis: 'h', side: 'above', row: 1, marks: [0, D], labels: ['OVERALL'] })
-  dims.push({ view: 'side', axis: 'h', side: 'below', row: 0, marks: [os, D - os], labels: [`${legWord} O/S`] })
+  dims.push({ view: 'side', axis: 'h', side: 'below', row: 0, marks: offD || footIn ? [os - offD + footIn, D - os + offD - footIn] : [os, D - os], labels: [offD || footIn ? `${legWord} O/S AT THE FLOOR` : `${legWord} O/S`] })
   dims.push({ view: 'side', axis: 'h', side: 'inside', row: 0, at: legH * 0.5, marks: [os + s, D - os - s], labels: [null] })
   if (stretcherInfo) dims.push({ view: 'side', axis: 'v', side: 'right', row: 0, marks: vMarks([0, stretcherInfo.z, stretcherInfo.z + 3.5]), labels: [undefined, 'STRETCHER'] })
   dims.push({ view: 'top', axis: 'h', side: 'below', row: 0, marks: [0, W], labels: [null] })

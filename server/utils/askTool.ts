@@ -1,13 +1,23 @@
 import type Anthropic from '@anthropic-ai/sdk'
 
-type Params = Omit<Anthropic.MessageCreateParamsNonStreaming, 'tool_choice' | 'system'> & { system: string }
+type Params = Omit<Anthropic.MessageCreateParamsNonStreaming, 'tool_choice' | 'system'> & {
+  system: string
+  /** Reference the agent reads first (the woodworking knowledge base); cached, so repeat calls are cheap */
+  knowledge?: string
+}
 
 /**
  * Ask for a structured answer through one tool. Newer models reject a forced
  * tool_choice, so we let the model choose and instruct it to answer only with the tool.
  */
 export async function askTool(client: Anthropic, params: Params, toolName: string): Promise<unknown> {
-  const system = `${params.system}\n\nAnswer only by calling the ${toolName} tool, once, with your complete answer.`
+  const { knowledge, ...rest } = params
+  const instructions = `${params.system}\n\nAnswer only by calling the ${toolName} tool, once, with your complete answer.`
+  const system: Anthropic.TextBlockParam[] = [
+    ...(knowledge ? [{ type: 'text' as const, text: `Shopmade woodworking reference. Use its terms and facts.\n\n${knowledge}`, cache_control: { type: 'ephemeral' as const } }] : []),
+    { type: 'text', text: instructions }
+  ]
+  params = rest as Params
   const msg = await client.messages.create({ ...params, system, tool_choice: { type: 'auto' } })
   const block = msg.content.find(b => b.type === 'tool_use' && b.name === toolName)
   if (block && block.type === 'tool_use') return block.input

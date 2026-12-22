@@ -17,6 +17,7 @@ const date = useState('bp-date', () => new Date().toLocaleDateString('en-US', { 
 const chunk = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 
 type SheetDef =
+  | { kind: 'cover', title: string, scale: string }
   | { kind: 'overall', title: string, scale: string }
   | { kind: 'exploded', title: string, scale: string }
   | { kind: 'details', title: string, scale: string, details: Detail[], start: number }
@@ -30,6 +31,7 @@ const sheets = computed<SheetDef[]>(() => {
   const p = plan.value
   if (!p || !layout.value) return []
   const out: SheetDef[] = [
+    { kind: 'cover', title: 'Cover', scale: 'Not to scale' },
     { kind: 'overall', title: 'General arrangement', scale: `${layout.value.scale.label} (1:${layout.value.scale.n})` },
     { kind: 'exploded', title: 'Exploded view and parts', scale: 'Not to scale' }
   ]
@@ -89,7 +91,8 @@ useSeoMeta({ title: () => plan.value ? `Blueprints: ${plan.value.spec.name}` : '
         <!-- Full sheets: wide screens and print -->
         <div class="sheets grid gap-6">
           <BlueprintSheet v-for="(s, i) in sheets" :key="i" :project="plan.spec.name" :title="s.title" :n="i + 1" :total="sheets.length" :scale="s.scale" :date="date">
-            <BlueprintOverall v-if="s.kind === 'overall'" :plan="plan" :layout="layout!" />
+            <BlueprintCover v-if="s.kind === 'cover'" :plan="plan" />
+            <BlueprintOverall v-else-if="s.kind === 'overall'" :plan="plan" :layout="layout!" />
             <BlueprintExploded v-else-if="s.kind === 'exploded'" :plan="plan" />
             <BlueprintDetails v-else-if="s.kind === 'details'" :details="s.details" :start="s.start" />
             <BlueprintParts v-else-if="s.kind === 'parts'" :cells="s.cells" />

@@ -21,7 +21,37 @@ const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET || env.VERCEL_AUTOMAT
 if (!BYPASS) { console.error('Add VERCEL_AUTOMATION_BYPASS_SECRET to .env.e2e first.'); process.exit(1) }
 const headers = { 'content-type': 'application/json', 'x-vercel-protection-bypass': BYPASS }
 
-const urls = process.argv.slice(2).length ? process.argv.slice(2) : JSON.parse(await readFile('e2e/designs.json', 'utf8'))
+// Each case: a link, and optionally an answer key of facts a correct design must have
+const cases = (process.argv.slice(2).length ? process.argv.slice(2) : JSON.parse(await readFile('e2e/designs.json', 'utf8')))
+  .map(c => (typeof c === 'string' ? { url: c } : c))
+
+const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o)
+/**
+ * Score a design against its answer key. A key's value is an exact value, [target, tolerance] for numbers,
+ * or a list of allowed values. floorSpread.* is measured from the design (legs outside to outside at the floor).
+ */
+function score(spec, expect) {
+  const results = []
+  const W = spec?.size?.width, D = spec?.size?.depth, H = spec?.size?.height
+  const sh = spec?.legs?.shape ?? {}
+  const off = sh.splay ? (H - (spec?.top?.thick ?? 1.5)) * Math.tan(sh.splay * Math.PI / 180) : 0
+  const s = spec?.legs?.size ?? 2.5, taperIn = sh.foot && sh.foot < 1 ? (s - s * sh.foot) / 2 : 0
+  const dir = sh.splayDir ?? 'both'
+  const oe = (spec?.top?.overhangEnd ?? 0) + (spec?.legs?.inset ?? 0), os = (spec?.top?.overhangSide ?? 0) + (spec?.legs?.inset ?? 0)
+  const derived = {
+    'floorSpread.length': W - 2 * (oe - (dir !== 'depth' ? off : 0) + taperIn),
+    'floorSpread.depth': D - 2 * (os - (dir !== 'length' ? off : 0) + taperIn)
+  }
+  for (const [key, want] of Object.entries(expect ?? {})) {
+    const got = key in derived ? derived[key] : get(spec, key)
+    let ok
+    if (Array.isArray(want) && want.length === 2 && typeof want[0] === 'number' && typeof want[1] === 'number') ok = typeof got === 'number' && Math.abs(got - want[0]) <= want[1]
+    else if (Array.isArray(want)) ok = want.some(w => (w === null ? got == null : got === w))
+    else ok = want === null ? got == null : got === want
+    results.push({ key, want, got: typeof got === 'number' ? Math.round(got * 100) / 100 : got, ok })
+  }
+  return results
+}
 const OUT = 'e2e-results/designs'
 await mkdir(OUT, { recursive: true })
 
@@ -42,7 +72,7 @@ async function save(url, file) {
 }
 
 const summary = []
-for (const [i, url] of urls.entries()) {
+for (const [i, { url, expect, name }] of cases.entries()) {
   const store = new URL(url).hostname.replace(/^www\./, '').split('.')[0]
   const dir = join(OUT, `${i + 1}-${store}`)
   await mkdir(dir, { recursive: true })
@@ -67,6 +97,13 @@ for (const [i, url] of urls.entries()) {
     row.title = product.title
     row.result = 'spec' in design ? `${design.spec.name}; photo match ${design.match?.score ?? 'n/a'}` : `unsupported: ${design.reason}`
     log(row.result)
+    if (expect) {
+      row.checks = score(design.spec, expect)
+      const passed = row.checks.filter(c => c.ok).length
+      row.score = `${passed}/${row.checks.length}`
+      log(`answer key: ${row.score}${name ? ` (${name})` : ''}`)
+      for (const c of row.checks.filter(c => !c.ok)) log(`  ✗ ${c.key}: wanted ${JSON.stringify(c.want)}, got ${JSON.stringify(c.got)}`)
+    }
   } catch (e) {
     row.error = e.message
     log(`failed: ${e.message}`)
@@ -74,4 +111,6 @@ for (const [i, url] of urls.entries()) {
   summary.push(row)
 }
 await writeFile(join(OUT, 'summary.json'), JSON.stringify(summary, null, 2))
+const all = summary.flatMap(r => r.checks ?? [])
+if (all.length) console.log(`\nAnswer keys: ${all.filter(c => c.ok).length} of ${all.length} facts right (${Math.round(100 * all.filter(c => c.ok).length / all.length)}%)`)
 console.log(`\nSaved to ${OUT}. Tell Claude it's done.`)

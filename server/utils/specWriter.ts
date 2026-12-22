@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import type { CaseSpec, DesignResult, Joinery, Size, TableSpec } from '../../shared/types/plan'
 import type { PhotoCheck } from '../../shared/types/photoCheck'
 import { askTool } from './askTool'
+import { DESIGN_KNOWLEDGE } from '../knowledge'
 import type { LoadedImage } from './safeFetch'
 import { cleanShape } from '../../shared/utils/engine/table'
 
@@ -151,7 +152,7 @@ export async function writeDesign(client: Anthropic, model: string, input: Desig
     ...(input.drawings?.length ? [{ type: 'text' as const, text: 'The store\'s dimension drawing: every number on it is exact.' }, ...input.drawings.slice(0, 2).map(img)] : []),
     { type: 'text', text }
   ]
-  const out = await askTool(client, { model, max_tokens: 2500, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
+  const out = await askTool(client, { model, max_tokens: 2500, system: RULES, knowledge: DESIGN_KNOWLEDGE, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
   return normalizeDesign(out, input.size)
 }
 

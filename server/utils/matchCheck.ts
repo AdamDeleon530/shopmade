@@ -2,7 +2,9 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { Resvg } from '@resvg/resvg-js'
 import type { DesignSpec, Plan } from '../../shared/types/plan'
 import { frontSvg, isoSvg } from '../../shared/utils/engine/svgString'
+import { describeDesign } from '../../shared/utils/engine/describe'
 import { askTool } from './askTool'
+import { REVIEW_KNOWLEDGE } from '../knowledge'
 import type { LoadedImage } from './safeFetch'
 
 /**
@@ -76,12 +78,13 @@ export async function matchCheck(client: Anthropic, model: string, photos: Loade
     ...renders.map(d => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: d } })),
     ...(drawings.length ? [{ type: 'text' as const, text: 'The store\'s dimension drawing (numbers on it are exact):' }, ...drawings.slice(0, 2).map(d => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: d.mediaType, data: d.data } }))] : []),
     { type: 'text', text: [
-      `Our design: ${describe(plan.spec)}`,
+      `Our design, in words:\n${describeDesign(plan.spec).map(d => `- ${d.label}: ${d.text}`).join('\n')}`,
+      `Our design, as data: ${describe(plan.spec)}`,
       `Our parts (inches): ${plan.parts.map(p => `${p.name} x${p.qty}: ${p.t} x ${p.w} x ${p.l}`).join('; ')}`,
       measurements.length ? `Store measurements:\n${measurements.join('\n')}` : ''
     ].filter(Boolean).join('\n\n') }
   ]
-  const out = await askTool(client, { model, max_tokens: 3000, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
+  const out = await askTool(client, { model, max_tokens: 3000, system: RULES, knowledge: REVIEW_KNOWLEDGE, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
   const m = normalizeMatch(out)
   if (m.score < 90 && !m.fixes.length && !m.matches.length) console.warn('[match] empty lists from the reviewer', JSON.stringify(out).slice(0, 1500))
   return m

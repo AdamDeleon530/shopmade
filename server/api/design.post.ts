@@ -39,7 +39,7 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
   const s = body.size
   const size: Size | undefined = s && okIn(s.width) && okIn(s.depth) && okIn(s.height) ? { width: s.width, depth: s.depth, height: s.height } : undefined
   const piece = typeof body.piece === 'string' ? body.piece.slice(0, 60) : undefined
-  const key = createHash('sha256').update(JSON.stringify({ v: 7, check: row.id, answers, size, piece })).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify({ v: 8, check: row.id, answers, size, piece })).digest('hex')
 
   const [hit] = await db.select().from(schema.designs).where(eq(schema.designs.key, key)).limit(1)
   if (hit) return { ...(hit.spec as DesignResult), cached: true }

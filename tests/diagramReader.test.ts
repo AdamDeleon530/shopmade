@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { diagramFetchUrl, diagramKey, finishReading, readDiagram } from '../server/utils/diagramReader'
 
+/** The system prompt as text (it is sent as blocks: the cached knowledge base, then the instructions) */
+const sysText = (s: unknown) => (Array.isArray(s) ? s.map((b: any) => b.text).join('\n') : String(s))
+
+
 // What the Nathan James 41702-BD12-DIM drawing says, in the shape the model returns
 const njAnswer = {
   isDimensionDrawing: true,
@@ -69,9 +73,9 @@ describe('readDiagram', () => {
     const client: any = { messages: { create: async (req: any) => { calls.push(req); return { content: [{ type: 'tool_use', name: req.tools[0].name, input: njAnswer }] } } } }
     const r = await readDiagram(client, 'm', { mediaType: 'image/jpeg', data: 'abc' }, 'img', 'Product: Rattan set')
     expect(calls[0].tool_choice).toEqual({ type: 'auto' })
-    expect(calls[0].system).toMatch(/Answer only by calling the record_diagram tool/)
+    expect(sysText(calls[0].system)).toMatch(/Answer only by calling the record_diagram tool/)
     expect(calls[0].messages[0].content[0].source.data).toBe('abc')
-    expect(calls[0].system).toMatch(/Never invent a number/)
+    expect(sysText(calls[0].system)).toMatch(/Never invent a number/)
     expect(r.pieces).toHaveLength(2)
   })
 })
