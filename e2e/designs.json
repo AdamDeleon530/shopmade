@@ -1,24 +1,51 @@
 [
   {
     "url": "https://nathanjames.com/products/natural-rattan-dining-table-set-8-chairs?variant=43470890074198",
-    "name": "Nathan James extension table: splayed tapered legs, 17.9 in leaves, center slot",
+    "name": "Nathan James extension table: splayed tapered legs, 17.9 in leaves, center slot, beveled edge (store infographic says so)",
     "expect": {
       "kind": "table",
-      "size.width": [103.9, 1],
-      "size.depth": [32.3, 0.75],
-      "size.height": [29.6, 0.5],
+      "size.width": [
+        103.9,
+        1
+      ],
+      "size.depth": [
+        32.3,
+        0.75
+      ],
+      "size.height": [
+        29.6,
+        0.5
+      ],
       "legs.style": "tapered",
       "legs.shape.splayDir": "length",
-      "legs.shape.splay": [7, 3],
-      "legs.shape.foot": [0.5, 0.2],
-      "legs.size": [3, 0.75],
-      "top.ends": [17.9, 0.5],
+      "legs.shape.splay": [
+        7,
+        3
+      ],
+      "legs.shape.foot": [
+        0.5,
+        0.2
+      ],
+      "legs.size": [
+        3,
+        0.75
+      ],
+      "top.ends": [
+        17.9,
+        0.5
+      ],
       "top.split.dir": "along",
-      "top.edge": ["square", null],
+      "top.edge": "bevel",
       "stretchers": "none",
       "lowerShelf": null,
-      "floorSpread.length": [51.3, 0.5],
-      "floorSpread.depth": [26.8, 0.5]
+      "floorSpread.length": [
+        51.3,
+        0.5
+      ],
+      "floorSpread.depth": [
+        26.8,
+        0.5
+      ]
     }
   },
   {
@@ -27,10 +54,26 @@
     "expect": {
       "kind": "table",
       "use": "bench",
-      "size.width": [85, 1],
-      "size.depth": [15, 1],
-      "size.height": [18, 0.5],
+      "size.width": [
+        85,
+        1
+      ],
+      "size.depth": [
+        15,
+        1
+      ],
+      "size.height": [
+        18,
+        0.5
+      ],
       "legs.style": "sled"
+    },
+    "photos": "e2e/photos/adene",
+    "item": "Adene solid wood bench",
+    "size": {
+      "width": 85,
+      "depth": 15,
+      "height": 18
     }
   }
 ]

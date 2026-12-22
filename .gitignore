@@ -9,3 +9,7 @@ dist
 .vercel
 e2e-results
 .env.e2e
+e2e/photos/**/*.jpg
+e2e/photos/**/*.jpeg
+e2e/photos/**/*.png
+e2e/photos/**/*.webp

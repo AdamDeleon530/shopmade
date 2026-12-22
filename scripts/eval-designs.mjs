@@ -7,12 +7,14 @@
  *   pnpm eval:designs                  (links in e2e/designs.json)
  *   pnpm eval:designs <url> [<url>…]
  *
+ * Stores that block our server: save the product photos by hand into the folder named by the case's "photos"
+ * (for example e2e/photos/adene/1.jpg) and the run uploads them instead of reading the listing.
  * Needs .env.e2e with VERCEL_AUTOMATION_BYPASS_SECRET (and optionally SHOPMADE_URL).
  * Writes e2e-results/designs/<n>-<store>/.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 
 const env = Object.fromEntries((existsSync('.env.e2e') ? await readFile('.env.e2e', 'utf8') : '').split('\n')
   .map(l => l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)).filter(Boolean).map(m => [m[1], m[2].replace(/^["']|["']$/g, '')]))
@@ -73,13 +75,41 @@ async function save(url, file) {
 }
 
 const summary = []
-for (const [i, { url, expect, name }] of cases.entries()) {
+for (const [i, c] of cases.entries()) {
+  const { url, expect, name } = c
   const store = new URL(url).hostname.replace(/^www\./, '').split('.')[0]
   const dir = join(OUT, `${i + 1}-${store}`)
   await mkdir(dir, { recursive: true })
   const log = (m) => console.log(`[${i + 1} ${store}] ${m}`)
   const row = { url, dir }
   try {
+    // Stores that block our server (Joss & Main, Wayfair): use photos saved by hand in the case's photos folder
+    const local = typeof c.photos === 'string' && existsSync(c.photos)
+      ? (await readdir(c.photos)).filter(f => /\.(jpe?g|png|webp)$/i.test(f)).sort().slice(0, 6).map(f => join(c.photos, f))
+      : []
+    if (local.length) {
+      log(`using ${local.length} saved photos from ${c.photos}`)
+      const images = await Promise.all(local.map(async f => `data:image/${/png$/i.test(f) ? 'png' : /webp$/i.test(f) ? 'webp' : 'jpeg'};base64,${(await readFile(f)).toString('base64')}`))
+      for (const [k, f] of local.entries()) await writeFile(join(dir, `photo-${k + 1}${extname(f)}`), await readFile(f))
+      log('checking the photos')
+      const check = await api('/api/photo-check', { images, item: c.item, size: c.size })
+      await writeFile(join(dir, 'check.json'), JSON.stringify(check, null, 2))
+      log('designing (about a minute)')
+      const design = await api('/api/design', { checkId: check.id, answers: {} })
+      await writeFile(join(dir, 'design.json'), JSON.stringify(design, null, 2))
+      row.title = c.item ?? 'saved photos'
+      row.result = 'spec' in design ? `${design.spec.name}; photo match ${design.match?.score ?? 'n/a'}` : `unsupported: ${design.reason}`
+      log(row.result)
+      if (expect) {
+        row.checks = score(design.spec, expect)
+        const passed = row.checks.filter(x => x.ok).length
+        row.score = `${passed}/${row.checks.length}`
+        log(`answer key: ${row.score}${name ? ` (${name})` : ''}`)
+        for (const x of row.checks.filter(x => !x.ok)) log(`  ✗ ${x.key}: wanted ${JSON.stringify(x.want)}, got ${JSON.stringify(x.got)}`)
+      }
+      summary.push(row)
+      continue
+    }
     log('reading the listing')
     const product = await api('/api/extract', { url })
     await writeFile(join(dir, 'product.json'), JSON.stringify(product, null, 2))
