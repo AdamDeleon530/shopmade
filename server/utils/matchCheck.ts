@@ -28,8 +28,9 @@ Our drawings are simple line drawings; ignore color, wood grain, finish, hardwar
 
 Compare the build, part by part:
 - overall proportions (length to height to depth)
-- legs: size, shape (square, tapered, turned profile, blocks at top and foot), whether they lean out (splay) and how much,
-  where they sit (at the corners or set in)
+- supports: how many and what kind: four posts, sled frames (two uprights on a floor runner at each end), or solid slab
+  ends. Extra or missing legs are the worst mistake. Then size, shape (square, tapered, turned profile, blocks at top and
+  foot), lean (splay), and where they sit (at the corners or set in)
 - top: thickness, edge (square or beveled underneath), overhangs, whether it is one piece or separate pieces with gaps
   (across the middle, or running the length), and boards across the ends (breadboard ends)
 - aprons, lower shelf (height, slats or solid), stretchers, drawers, doors and their layout

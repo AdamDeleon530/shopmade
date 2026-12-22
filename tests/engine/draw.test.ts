@@ -119,3 +119,28 @@ describe('lengthwise gap closed by breadboard ends', () => {
   })
   it('no breadboard upgrade when it already has them', () => expect(plan.upgrades.some(u => u.id === 'breadboard')).toBe(false))
 })
+
+describe('benches with sled or slab ends', () => {
+  const base = {
+    kind: 'table' as const, use: 'bench' as const, name: 'Bench', joinery: 'screws' as const,
+    size: { width: 85, depth: 15, height: 18 },
+    top: { boards: 'wide' as const, overhangEnd: 6, overhangSide: 0, thick: 1.5 },
+    apron: { height: 2.5, setback: 0.5 }, lowerShelf: null, stretchers: 'ends' as const
+  }
+  it('sled ends: two frames, four posts, no extra legs, no end aprons or stretchers', () => {
+    const plan = buildPlan({ ...base, legs: { style: 'sled', inset: 0, size: 3.5 } }, 'mid')
+    const names = plan.parts.map(p => p.name)
+    expect(names).toEqual(expect.arrayContaining(['Sled posts', 'Sled feet', 'Sled top rails', 'Long aprons']))
+    expect(names.some(n => /^Legs|End aprons|stretcher/i.test(n))).toBe(false)
+    expect(plan.asserts.filter(a => !a.ok)).toEqual([])
+    expect(plan.steps.join(' ')).toMatch(/end frame/)
+  })
+  it('slab ends: two glued-up panels', () => {
+    const plan = buildPlan({ ...base, legs: { style: 'panel', inset: 0, size: 1.5 } }, 'mid')
+    const p = plan.parts.find(x => x.name === 'End panels')!
+    expect([p.qty, p.t, p.l]).toEqual([2, 1.5, 16.5])
+    expect(plan.parts.some(x => /^Legs/.test(x.name))).toBe(false)
+    expect(plan.asserts.filter(a => !a.ok)).toEqual([])
+    expect(isoMismatch(isoBoxes(plan), 160)).toBeLessThan(0.003)
+  })
+})

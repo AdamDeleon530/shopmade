@@ -48,7 +48,11 @@ export interface TableSpec {
     ends?: number
   }
   /** size: square size of the leg in inches, read from the photo's proportions */
-  legs: { style: 'square' | 'L' | 'tapered' | 'turned', inset: number, size?: number, shape?: LegShape }
+  /**
+   * sled: each end is a rectangular frame (two posts on a floor runner, a rail under the top);
+   * panel: each end is one solid slab (plank or waterfall legs). size is the post size or slab thickness.
+   */
+  legs: { style: 'square' | 'L' | 'tapered' | 'turned' | 'sled' | 'panel', inset: number, size?: number, shape?: LegShape }
   apron: { height: number, setback: number } | null
   lowerShelf: { height: number, gap: number } | null
   stretchers: 'none' | 'ends' | 'H'

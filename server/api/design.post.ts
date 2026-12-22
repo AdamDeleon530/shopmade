@@ -71,6 +71,10 @@ export default defineEventHandler(async (event): Promise<DesignResult & { cached
     title = product.title || title
     measurements = (product.measurements ?? []).slice(0, 20).map(m => `${m.label}: ${m.inches != null ? `${m.inches} in` : m.text}`)
     measurements.push(...drawingLines(await cachedDrawings(product), piece))
+    // The store's own spec rows (Leg Design: Sled, Joinery: Butt Joint, Wood Species…) are facts about the build
+    const facts = (product.specs ?? []).filter(r => !/price|sku|warranty|ship|return|care|clean|assembly required|country|certif|upc|gtin|weight capacity/i.test(r.label)).slice(0, 30)
+    measurements.push(...facts.map(r => `${r.label}: ${r.value} (store spec)`))
+    if (product.materials?.length) measurements.push(`Materials: ${product.materials.join(', ')} (store spec)`)
     knownSize ??= mergeDims(product.dims, undefined) ? { width: product.dims!.width!.value, depth: product.dims!.depth!.value, height: product.dims!.height!.value } : undefined
   } else if (row.dims?.width && row.dims.depth && row.dims.height) {
     knownSize ??= { width: row.dims.width.value, depth: row.dims.depth.value, height: row.dims.height.value }

@@ -53,6 +53,13 @@ Rules:
 - Joinery: "pocket" unless the parts list clearly shows something else.
 - If no size is given, estimate a typical size from standard furniture sizes and any measurements or objects mentioned.
 
+Supports: count and shape them exactly as the photos show; never add legs that aren't there.
+- legStyle "square", "tapered", "turned" or "L": four separate posts.
+- legStyle "sled": each end is one rectangular frame: two uprights joined by a runner on the floor and a rail under the top
+  (stores call this "sled" legs). legSize is the post size.
+- legStyle "panel": each end is one solid slab of wood (plank legs, waterfall ends). legSize is the slab thickness.
+- A store's "Leg Design" field (sled, panel, plank, waterfall, trestle) is a fact: follow it.
+
 Read the photos for these, every time:
 - legSize: the leg's square size in inches, from its width compared with the table's height and length.
   Chunky legs 3.5 to 5.5; ordinary dining legs 2.5 to 3.5; slim legs 1.5 to 2.
@@ -90,7 +97,7 @@ const tool: Anthropic.Tool = {
         properties: {
           topBoards: { type: 'string', enum: ['wide', 'narrow'] },
           overhangEnd: num, overhangSide: num,
-          legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned'] },
+          legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned', 'sled', 'panel'] },
           legInset: num, legSize: num, topThickness: num, legSplay: num,
           topEdge: { type: 'string', enum: ['square', 'bevel'] }, topEnds: num,
           topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
@@ -178,7 +185,7 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
         ...(t.topEdge === 'bevel' ? { edge: 'bevel' as const } : {}),
         ...(Number(t.topEnds) > 0 ? { ends: Math.round(clamp(t.topEnds, 2, Math.min(12, size.width / 6), 5.5) * 4) / 4 } : {}),
         ...(t.topSplit && Number(t.topSplit.pieces) > 1 ? { split: { pieces: Math.round(clamp(t.topSplit.pieces, 2, 8, 2)), gap: Math.round(clamp(t.topSplit.gap, 0.125, 2, 0.5) * 16) / 16, dir: pick(t.topSplit.dir, ['across', 'along'], 'across') } } : {}) },
-      legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned'], 'square'), inset: clamp(t.legInset, 0, 3, 0),
+      legs: { style: pick(t.legStyle, ['square', 'L', 'tapered', 'turned', 'sled', 'panel'], 'square'), inset: clamp(t.legInset, 0, 3, 0),
         ...(t.legSize != null ? { size: snapLeg(clamp(t.legSize, 1.5, Math.min(6, size.depth / 4), 2.5)) } : {}) },
       // Tables always get an apron: without one the legs have nothing to join
       apron: { height: [2.5, 3.5, 5.5].includes(Number(t.apronHeight)) ? Number(t.apronHeight) : t.apron === false ? 2.5 : d.apron, setback: 0.5 },
@@ -186,6 +193,7 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
       stretchers: pick(t.stretchers, ['none', 'ends', 'H'], 'none')
     }
     if (spec.lowerShelf && spec.stretchers !== 'none') spec.stretchers = 'none' // the shelf rails do the stretchers' job
+    if (spec.legs.style === 'sled' || spec.legs.style === 'panel') spec.stretchers = 'none' // the end frames brace it
     const legH = size.height - (spec.top.thick ?? 1.5)
     const shape = cleanShape(spec.legs.style, {
       topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot, splay: t.legSplay,
