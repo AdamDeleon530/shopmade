@@ -49,7 +49,9 @@ export function cleanShape(style: TableSpec['legs']['style'], shape: LegShape | 
   const splayDir = (['length', 'depth', 'both'] as const).includes(shape?.splayDir as any) ? shape!.splayDir! : 'both'
   if (style === 'tapered') {
     const taperStart = c(shape?.taperStart, 0.3, 1 - apronFrac, 1 - apronFrac - 0.03)
-    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65), ...(splay >= 1 ? { splay, splayDir } : {}) }
+    // Splayed and tapered legs narrow over their whole length (the taper starts at the top)
+    const start = splay >= 1 ? 1 : taperStart
+    return { topBlock: 1 - start, footBlock: 0, taperStart: start, foot: c(shape?.foot, 0.35, 0.9, splay >= 1 ? 0.5 : 0.65), ...(splay >= 1 ? { splay, splayDir } : {}) }
   }
   if (style === 'square' && splay >= 1) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, splay, splayDir }
   return undefined

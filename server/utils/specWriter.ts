@@ -82,7 +82,10 @@ Read the photos for these, every time:
   along that section, size is the diameter as a fraction of the leg's square size (0.3..1). Use 6 to 12 points and capture
   beads, coves and the vase or baluster shape you see.
 - Tapered legs: taperStart is where the taper begins as a fraction of leg height from the floor; taperFoot is the size at the
-  floor as a fraction of the leg size.`
+  floor as a fraction of the leg size. Compare the leg's width where it meets the top with its width at the floor: if the
+  foot is narrower, the leg is tapered, even when it is also angled. Angled (splayed) legs that narrow toward the floor are
+  legStyle "tapered" with legSplay set; they usually taper along their whole length to about 0.4 to 0.6 at the foot.
+  Only call legs "square" when they are the same width top to bottom.`
 
 const num = { type: 'number' } as const
 const tool: Anthropic.Tool = {

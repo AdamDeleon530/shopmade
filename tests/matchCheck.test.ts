@@ -38,7 +38,7 @@ describe('design writer reads leg shape and size from the photos', () => {
     const r = normalizeDesign({ kind: 'table', use: 'desk', name: 'D', table: { legStyle: 'tapered', taperStart: 0.95, taperFoot: 0.2 } }, { width: 48, depth: 24, height: 30 })
     if (!('spec' in r) || r.spec.kind !== 'table') throw new Error('expected a table')
     expect(r.spec.legs.shape!.taperStart!).toBeLessThan(1 - 3.5 / 28.5)
-    expect(r.spec.legs.shape!.foot).toBe(0.45)
+    expect(r.spec.legs.shape!.foot).toBe(0.35)
   })
 })
 
@@ -96,5 +96,13 @@ describe('reviewer lists in any shape', () => {
     const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'Oak extension-style dining table', table: {} }, { width: 68, depth: 32, height: 30 })
     if (!('spec' in r)) throw new Error('expected a design')
     expect(r.spec.name).toBe('Oak style dining table')
+  })
+})
+
+describe('angled legs that narrow toward the floor', () => {
+  it('taper over their whole length', () => {
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'T', table: { legStyle: 'tapered', legSize: 3, legSplay: 6, legSplayDir: 'length', taperFoot: 0.5 } }, { width: 72, depth: 34, height: 30 })
+    if (!('spec' in r) || r.spec.kind !== 'table') throw new Error('expected a table')
+    expect(r.spec.legs.shape).toMatchObject({ taperStart: 1, foot: 0.5, splay: 6, splayDir: 'length' })
   })
 })
