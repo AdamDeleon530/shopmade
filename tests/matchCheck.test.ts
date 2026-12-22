@@ -16,7 +16,7 @@ describe('match check', () => {
   })
   it('limits what the reviewer returns', () => {
     const m = normalizeMatch({ score: 140, matches: ['a', '', 3], fixes: Array(20).fill('x'), cannot: 'nope' })
-    expect(m).toEqual({ score: 100, matches: ['a'], fixes: Array(8).fill('x'), cannot: [] })
+    expect(m).toEqual({ score: 100, matches: ['a'], fixes: Array(8).fill('x'), cannot: ['nope'] })
   })
 })
 
@@ -84,5 +84,17 @@ describe('store leg spread', () => {
     const side = orthoRects(plan, 'side').filter(x => x.poly && /Legs/.test(x.name))
     const ys = side.flatMap(x => x.poly!.filter(p => Math.abs(p[1]) < 1e-6).map(p => p[0]))
     expect(Math.abs(Math.max(...ys) - Math.min(...ys) - 26.8)).toBeLessThan(0.25)
+  })
+})
+
+describe('reviewer lists in any shape', () => {
+  it('reads JSON strings, bullets and objects', () => {
+    expect(normalizeMatch({ score: 70, matches: '["Leaves at both ends"]', fixes: '- Legs are 3.5 inches\n- Top edge is square', cannot: [{ what: 'Chairs' }] }))
+      .toEqual({ score: 70, matches: ['Leaves at both ends'], fixes: ['Legs are 3.5 inches', 'Top edge is square'], cannot: ['Chairs'] })
+  })
+  it('keeps names clean when a word is stripped', () => {
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'Oak extension-style dining table', table: {} }, { width: 68, depth: 32, height: 30 })
+    if (!('spec' in r)) throw new Error('expected a design')
+    expect(r.spec.name).toBe('Oak style dining table')
   })
 })

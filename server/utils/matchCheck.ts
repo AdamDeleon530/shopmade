@@ -54,9 +54,9 @@ const tool: Anthropic.Tool = {
     type: 'object',
     properties: {
       score: { type: 'number' },
-      matches: { type: 'array', items: { type: 'string' } },
-      fixes: { type: 'array', items: { type: 'string' } },
-      cannot: { type: 'array', items: { type: 'string' } }
+      matches: { type: 'array', items: { type: 'string' }, description: 'Each match as one short sentence' },
+      fixes: { type: 'array', items: { type: 'string' }, description: 'Each change as one instruction with numbers; required whenever score is under 90' },
+      cannot: { type: 'array', items: { type: 'string' }, description: 'Each difference the plan cannot draw, one short sentence' }
     },
     required: ['score', 'matches', 'fixes', 'cannot']
   }
@@ -80,7 +80,9 @@ export async function matchCheck(client: Anthropic, model: string, photos: Loade
     ].filter(Boolean).join('\n\n') }
   ]
   const out = await askTool(client, { model, max_tokens: 3000, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
-  return normalizeMatch(out)
+  const m = normalizeMatch(out)
+  if (m.score < 90 && !m.fixes.length && !m.matches.length) console.warn('[match] empty lists from the reviewer', JSON.stringify(out).slice(0, 1500))
+  return m
 }
 
 function describe(s: DesignSpec): string {
@@ -89,7 +91,20 @@ function describe(s: DesignSpec): string {
     : { kind: s.kind, size: s.size, base: s.base, top: s.top, bays: s.bays, shelves: s.shelves })
 }
 
-const list = (v: unknown, n: number) => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 200)).slice(0, n) : [])
+/** Lists can arrive as arrays of strings, a JSON string, a bulleted string, or arrays of objects */
+function list(v: unknown, n: number): string[] {
+  let a: unknown = v
+  if (typeof a === 'string') {
+    const t = a.trim()
+    try { a = JSON.parse(t) } catch { a = t.split(/\n+|;\s+(?=[A-Z])/).map(x => x.replace(/^\s*[-*•\d.)]+\s*/, '')) }
+  }
+  if (!Array.isArray(a)) return []
+  return a.map((x) => {
+    if (typeof x === 'string') return x
+    if (x && typeof x === 'object') return Object.values(x).filter(y => typeof y === 'string' || typeof y === 'number').join(': ')
+    return ''
+  }).map(x => x.trim()).filter(Boolean).map(x => x.slice(0, 220)).slice(0, n)
+}
 export function normalizeMatch(input: any): MatchResult {
   const score = Number(input?.score)
   return { score: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 50, matches: list(input?.matches, 8), fixes: list(input?.fixes, 8), cannot: list(input?.cannot, 6) }

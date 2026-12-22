@@ -176,7 +176,7 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
   const size: Size = known ?? { width: clamp(s.width, 8, 144, 36), depth: clamp(s.depth, 6, 48, 18), height: clamp(s.height, 6, 96, 30) }
   const joinery = pick<Joinery>(input?.joinery, ['pocket', 'screws', 'dowels', 'mortise'], 'pocket')
   // We build one fixed piece: never promise leaves or a set
-  const rawName = typeof input?.name === 'string' ? input.name.replace(/\b(extension|extendable|expandable|extending|leaf|leaves|set)\b\s*/gi, '').replace(/\s+/g, ' ').trim() : ''
+  const rawName = typeof input?.name === 'string' ? input.name.replace(/\b(extension|extendable|expandable|extending|leaf|leaves|set)\b\s*/gi, '').replace(/\s+-(?=style|look)/gi, ' ').replace(/\s+/g, ' ').replace(/^-|\s-\s/g, ' ').trim() : ''
   const name = rawName ? (rawName[0]!.toUpperCase() + rawName.slice(1)).slice(0, 70) : 'Your build'
 
   if (kind === 'table') {
