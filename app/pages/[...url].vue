@@ -435,7 +435,7 @@ useSeoMeta({ title: () => product.value?.title ? `Build plans: ${product.value.t
           <p v-if="design && 'unsupported' in design" role="note" class="mt-8 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
             {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
           </p>
-          <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :store-price="product?.price?.amount" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" />
+          <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :store-price="product?.price?.amount" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" :photo="product?.photos?.[0]" />
           <PhotoCheckPanel v-if="check" v-model:answers="answers" :check="check" />
       </div>
     </main>

@@ -215,7 +215,7 @@ async function save() {
         <p v-if="design && 'unsupported' in design" role="note" class="mt-6 rounded-[10px] border-[1.5px] border-tape bg-tape-soft/60 p-3 text-[15px]">
           {{ design.reason }} We plan tables, benches, desks and boxes like nightstands, sideboards, bookcases and dressers today; more kinds are coming.
         </p>
-        <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" />
+        <PlanPanel v-if="plan" v-model:tier="tier" :plan="plan" :size-estimated="!!(design && 'spec' in design && design.sizeEstimated)" :match="design && 'spec' in design ? design.match : undefined" :photo="photos[0]" />
         <PhotoCheckPanel v-model:answers="answers" :check="check" />
         <div class="mt-8 grid gap-2 sm:max-w-[360px]">
           <UButton size="xl" block class="min-h-12 justify-center" :loading="saving" :disabled="!plan" @click="save">

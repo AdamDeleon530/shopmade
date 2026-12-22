@@ -3,7 +3,7 @@ import type { DesignMatch, Plan, Tier } from '#shared/types/plan'
 import { fmtIn } from '#shared/utils/engine/fraction'
 import { encodeBlueprint } from '#shared/utils/blueprintLink'
 
-const props = defineProps<{ plan: Plan, storePrice?: number, sizeEstimated?: boolean, match?: DesignMatch }>()
+const props = defineProps<{ plan: Plan, storePrice?: number, sizeEstimated?: boolean, match?: DesignMatch, photo?: string }>()
 const tier = defineModel<Tier>('tier', { default: 'mid' })
 
 const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n)
@@ -68,6 +68,18 @@ const lengthLabel = (inches: number) => `${inches / 12} ft`
         <span><b>{{ c.title }}.</b> {{ c.detail }}</span>
       </li>
     </ul>
+
+    <!-- The photo beside our drawing, so anyone can see at a glance whether they match -->
+    <div v-if="photo" class="mt-6 grid gap-3 sm:grid-cols-2">
+      <figure class="overflow-hidden rounded-[14px] border-[1.5px] border-rule bg-sheet">
+        <img :src="photo" alt="The piece in the store's photo" class="aspect-[4/3] w-full object-contain">
+        <figcaption class="px-3 py-2 text-[13.5px] text-graphite">Store photo</figcaption>
+      </figure>
+      <figure class="overflow-hidden rounded-[14px] border-[1.5px] border-rule">
+        <BlueprintViewCard :plan="plan" view="iso" class="!rounded-none" />
+        <figcaption class="px-3 py-2 text-[13.5px] text-graphite">Your plan, drawn from the cut list</figcaption>
+      </figure>
+    </div>
 
     <!-- What the reviewer found comparing a drawing of this design with the photos -->
     <div v-if="match" class="mt-6 rounded-[16px] border-[1.5px] border-rule p-4">
