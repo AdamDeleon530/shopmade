@@ -53,6 +53,9 @@ Rules:
 - Joinery: "pocket" unless the parts list clearly shows something else.
 - If no size is given, estimate a typical size from standard furniture sizes and any measurements or objects mentioned.
 
+Photos: a store's photo set can include other pieces or other versions (a different base, a matching chair). The store's
+dimension drawing shows the exact piece: when photos disagree, follow the drawing and the photos that match it.
+
 Supports: count and shape them exactly as the photos show; never add legs that aren't there.
 - legStyle "square", "tapered", "turned" or "L": four separate posts.
 - legStyle "sled": each end is one rectangular frame: two uprights joined by a runner on the floor and a rail under the top
@@ -64,6 +67,8 @@ Read the photos for these, every time:
 - legSize: the leg's square size in inches, from its width compared with the table's height and length.
   Chunky legs 3.5 to 5.5; ordinary dining legs 2.5 to 3.5; slim legs 1.5 to 2.
 - legSplay: if the legs lean outward (angled, splayed), how many degrees from plumb, usually 4 to 10. 0 when they stand straight.
+  legSplayDir: "length" when they lean out toward the ends only (an A shape seen from the long side, straight seen from
+  the end), "depth" when toward the sides only, "both" when toward the corners.
 - topThickness: 0.75 for a thin top, 1.5 for a typical solid or chunky one.
 - topEdge: "bevel" when the underside of the top's edge is cut at an angle so the edge looks thin; else "square".
 - topSplit: when the top is in separate pieces with a visible gap between them, give the number of pieces, the gap in inches,
@@ -100,6 +105,7 @@ const tool: Anthropic.Tool = {
           legStyle: { type: 'string', enum: ['square', 'L', 'tapered', 'turned', 'sled', 'panel'] },
           legInset: num, legSize: num, topThickness: num, legSplay: num,
           topEdge: { type: 'string', enum: ['square', 'bevel'] }, topEnds: num,
+          legSplayDir: { type: 'string', enum: ['length', 'depth', 'both'] },
           topSplit: { type: 'object', properties: { pieces: num, gap: num, dir: { type: 'string', enum: ['across', 'along'] } } },
           legTopBlock: num, legFootBlock: num,
           legProfile: { type: 'array', items: { type: 'object', properties: { at: num, size: num }, required: ['at', 'size'] } },
@@ -196,7 +202,7 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
     if (spec.legs.style === 'sled' || spec.legs.style === 'panel') spec.stretchers = 'none' // the end frames brace it
     const legH = size.height - (spec.top.thick ?? 1.5)
     const shape = cleanShape(spec.legs.style, {
-      topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot, splay: t.legSplay,
+      topBlock: t.legTopBlock, footBlock: t.legFootBlock, taperStart: t.taperStart, foot: t.taperFoot, splay: t.legSplay, splayDir: t.legSplayDir,
       profile: Array.isArray(t.legProfile) ? t.legProfile.slice(0, 16) : undefined
     } as any, spec.apron ? (spec.apron.height + 0.5) / legH : 0.12)
     if (shape) spec.legs.shape = shape
@@ -223,17 +229,40 @@ export function normalizeDesign(input: any, known?: Size): DesignResult {
   return { spec: { ...spec, joinery, name }, sizeEstimated: !known }
 }
 
+export interface StoreMeasure { label: string, inches: number, what?: string, certain?: boolean }
+
 /**
  * Store numbers win. After the design step, any size the store's drawing states outright replaces the
- * design's guess: today, the width of leaves or end boards on a table that has them.
+ * design's guess: the width of leaves or end boards, and where the legs stand (their spread at the floor).
  */
-export function applyStoreNumbers(result: DesignResult, measurements: string[]): DesignResult {
-  if (!('spec' in result) || result.spec.kind !== 'table' || !result.spec.top.ends) return result
-  const leaf = measurements
-    .map(m => /^(?:[^,]*,\s*)?([^:]+):\s*([\d.]+)\s*in/.exec(m))
-    .filter((m): m is RegExpExecArray => !!m)
-    .find(([, label]) => /\b(leaf|leaves|end board|breadboard)\b/i.test(label!) && !/\b(length|with|extended|open|closed|overall)\b/i.test(label!))
-  const v = leaf ? Number(leaf[2]) : NaN
-  if (!Number.isFinite(v) || v < 2 || v > result.spec.size.width / 4) return result
-  return { ...result, spec: { ...result.spec, top: { ...result.spec.top, ends: Math.round(v * 16) / 16 } } }
+export function applyStoreNumbers(result: DesignResult, measures: StoreMeasure[]): DesignResult {
+  if (!('spec' in result) || result.spec.kind !== 'table') return result
+  const spec = structuredClone(result.spec) as Extract<typeof result.spec, { kind: 'table' }>
+  const { width: W, depth: D, height: H } = spec.size
+  // Leaves or end boards
+  const leaf = measures.find(m => /\b(leaf|leaves|end board|breadboard)\b/i.test(m.label) && m.inches >= 2 && m.inches <= W / 4)
+  if (leaf && spec.top.ends) spec.top.ends = Math.round(leaf.inches * 16) / 16
+  // Leg spread at the floor, outside to outside: the longer one runs the length, the shorter the depth
+  const spreads = measures.filter(m => m.what === 'spacing' && m.certain !== false).map(m => m.inches).sort((a, b) => b - a)
+  const along = spreads.find(v => v < W - 1 && v > W * 0.35)
+  const across = spreads.find(v => v !== along && v < D - 0.5 && v > D * 0.35)
+  const sh = spec.legs.shape
+  const s = spec.legs.size ?? 2.5
+  const legH = H - (spec.top.thick ?? 1.5)
+  const off = sh?.splay ? legH * Math.tan(sh.splay * Math.PI / 180) : 0
+  const dir = sh?.splayDir ?? 'both'
+  const taperIn = sh?.foot && sh.foot < 1 ? (s - s * sh.foot) / 2 : 0
+  const r16 = (n: number) => Math.round(n * 16) / 16
+  // The foot's outer face sits `off` further out than the top of the leg, less the taper
+  if (along) {
+    const floor = (W - along) / 2
+    spec.top.overhangEnd = r16(Math.max(0, floor + (dir !== 'depth' ? off : 0) - taperIn))
+    spec.legs.inset = 0
+  }
+  if (across) {
+    const floor = (D - across) / 2
+    spec.top.overhangSide = r16(Math.max(0, floor + (dir !== 'length' ? off : 0) - taperIn))
+    spec.legs.inset = 0
+  }
+  return { ...result, spec }
 }

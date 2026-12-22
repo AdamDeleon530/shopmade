@@ -55,9 +55,34 @@ describe('store numbers win', () => {
   it('uses the drawing\'s leaf width for end boards', async () => {
     const { applyStoreNumbers } = await import('../server/utils/specWriter')
     const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'T', table: { topEnds: 6, topSplit: { pieces: 2, gap: 0.5, dir: 'along' } } }, { width: 68.5, depth: 32.3, height: 29.6 })
-    const out = applyStoreNumbers(r, ['Dining table, Length: 68.5 in (store drawing)', 'Dining table, Leaf width: 11.8 in (store drawing)', 'Dining table, Length with leaves: 92 in (store drawing)'])
+    const out = applyStoreNumbers(r, [{ label: '68.5', inches: 68.5, what: 'length' }, { label: '11.8 (left leaf)', inches: 11.8, what: 'length' }, { label: '92', inches: 92, what: 'length' }])
     if (!('spec' in out) || out.spec.kind !== 'table') throw new Error('expected a table')
     expect(out.spec.top.ends).toBe(11.8125)
     expect(buildPlan(out.spec, 'mid').asserts.every(a => a.ok)).toBe(true)
+  })
+})
+
+describe('store leg spread', () => {
+  it('puts splayed legs where the drawing says they stand (Nathan James extension table)', async () => {
+    const { applyStoreNumbers } = await import('../server/utils/specWriter')
+    const r = normalizeDesign({ kind: 'table', use: 'dining', name: 'T', table: {
+      legStyle: 'tapered', legSize: 3, legSplay: 8, legSplayDir: 'length', taperStart: 0.55, taperFoot: 0.7, overhangEnd: 14, overhangSide: 3,
+      topThickness: 1.5, topEnds: 17.875, topSplit: { pieces: 2, gap: 0.5, dir: 'along' } } }, { width: 103.9, depth: 32.3, height: 29.6 })
+    const measures = [
+      { label: '103.9', inches: 103.9, what: 'length', certain: true }, { label: '17.9 (left leaf)', inches: 17.9, what: 'length', certain: true },
+      { label: '51.3', inches: 51.3, what: 'spacing', certain: true }, { label: '26.8', inches: 26.8, what: 'spacing', certain: true }]
+    const out = applyStoreNumbers(r, measures)
+    if (!('spec' in out) || out.spec.kind !== 'table') throw new Error('expected a table')
+    expect(out.spec.top.ends).toBe(17.875)
+    const plan = buildPlan(out.spec, 'mid')
+    expect(plan.asserts.filter(a => !a.ok)).toEqual([])
+    // Feet measured outside to outside at the floor match the drawing within 1/4"
+    const { orthoRects } = await import('../shared/utils/engine/draw')
+    const front = orthoRects(plan, 'front').filter(x => x.poly && /Legs/.test(x.name))
+    const xs = front.flatMap(x => x.poly!.filter(p => Math.abs(p[1]) < 1e-6).map(p => p[0]))
+    expect(Math.abs(Math.max(...xs) - Math.min(...xs) - 51.3)).toBeLessThan(0.25)
+    const side = orthoRects(plan, 'side').filter(x => x.poly && /Legs/.test(x.name))
+    const ys = side.flatMap(x => x.poly!.filter(p => Math.abs(p[1]) < 1e-6).map(p => p[0]))
+    expect(Math.abs(Math.max(...ys) - Math.min(...ys) - 26.8)).toBeLessThan(0.25)
   })
 })

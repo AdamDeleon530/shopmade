@@ -28,6 +28,19 @@ export function sizeFromDrawing(size: unknown, piece: unknown): ProductDimension
 export function drawingLines(readings: DiagramReading[], piece?: string): string[] {
   const pieces = readings.flatMap(r => r.pieces)
   const chosen = pieces.filter(p => !piece || p.name === piece)
-  // Every number the drawing gives, so the design can be built to it; unsure readings are marked
-  return (chosen.length ? chosen : pieces).flatMap(p => p.measurements.map(m => `${pieces.length > 1 ? `${p.name}, ` : ''}${m.label}: ${m.inches} in (store drawing${m.certain ? '' : ', read less clearly'})`)).slice(0, 40)
+  // Every number the drawing gives, with what it measures, so the design can be built to it; unsure readings are marked
+  return (chosen.length ? chosen : pieces).flatMap(p => p.measurements.map((m) => {
+    const label = m.label.replace(/^[\d./]+\s*["”]?\s*/, '').trim()
+    const what = m.what && m.what !== 'other' && !label.toLowerCase().includes(m.what) ? m.what : ''
+    const desc = [what, label].filter(Boolean).join(' ') || 'measurement'
+    const alt = !m.certain && m.alternatives?.length ? `; could be: ${m.alternatives.slice(0, 3).join(' / ')}` : ''
+    return `${pieces.length > 1 ? `${p.name}, ` : ''}${desc[0]!.toUpperCase()}${desc.slice(1)}: ${m.inches} in (store drawing${m.certain ? '' : ', read less clearly'}${alt})`
+  })).slice(0, 40)
+}
+
+/** The drawing's measurements as data, for code that applies store numbers to a design */
+export function drawingMeasures(readings: DiagramReading[], piece?: string) {
+  const pieces = readings.flatMap(r => r.pieces)
+  const chosen = pieces.filter(p => !piece || p.name === piece)
+  return (chosen.length ? chosen : pieces).flatMap(p => p.measurements.map(m => ({ ...m, piece: p.name })))
 }

@@ -26,8 +26,10 @@ export interface LegShape {
   /** Tapered legs: where the taper starts (fraction of height) and the size at the floor */
   taperStart?: number
   foot?: number
-  /** Splayed legs: how far each leg leans out from plumb, in degrees, toward its corner */
+  /** Splayed legs: how far each leg leans out from plumb, in degrees */
   splay?: number
+  /** Which way they lean: out along the length (A-frame seen from the front), the depth, or both toward the corner */
+  splayDir?: 'length' | 'depth' | 'both'
 }
 
 export interface TableSpec {
@@ -87,7 +89,7 @@ export type DesignSpec = (TableSpec | CaseSpec) & {
  */
 export type Feature =
   | { kind: 'turned', shape: LegShape }
-  | { kind: 'tapered', start: number, foot: number, splay?: number }
+  | { kind: 'tapered', start: number, foot: number, splay?: number, splayDir?: 'length' | 'depth' | 'both' }
   | { kind: 'bevel', width: number, edge: number }
   | { kind: 'tenon', length: number, thick: number, width: number }
   | { kind: 'mortise', face: string, fromTop: number, length: number, thick: number, depth: number, fromOutside: number, for: string }

@@ -51,7 +51,13 @@ export function turnedHalf(shape: LegShape, z: number, L: number): number {
  * Silhouette of a shaped leg seen from the front or side: horizontal position u (from the leg's
  * left edge in that view) against height z. `insideRight` says which edge tapers.
  */
-export function legSilhouette(shape: Feature, s: number, L: number, insideRight: boolean): Array<[number, number]> {
+export function legSilhouette(shape: Feature, s: number, L: number, insideRight: boolean, view: 'front' | 'side' = 'front'): Array<[number, number]> {
+  const leansHere = shape.kind === 'tapered' && !!shape.splay && (shape.splayDir ?? 'both') !== (view === 'front' ? 'depth' : 'length')
+  if (shape.kind === 'tapered' && shape.splay && !leansHere) {
+    // Leans the other way: from this side it is straight, tapered evenly
+    const fw = s * shape.foot
+    return [[(s - fw) / 2, 0], [(s + fw) / 2, 0], [s, L], [0, L]]
+  }
   if (shape.kind === 'tapered' && shape.splay) {
     // Leans out toward its corner; tapered evenly on both visible faces
     const off = L * Math.tan(shape.splay * Math.PI / 180), fw = s * shape.foot
@@ -107,7 +113,7 @@ export function orthoRects(plan: Plan, view: OrthoView): Rect2[] {
     }
     if (shape) {
       const insideRight = view === 'front' ? b.x + b.dx / 2 < W / 2 : b.y + b.dy / 2 < D / 2
-      r.poly = legSilhouette(shape, du, b.dz, insideRight).map(([u, z]) => [u0 + u, -(b.z + z)])
+      r.poly = legSilhouette(shape, du, b.dz, insideRight, view).map(([u, z]) => [u0 + u, -(b.z + z)])
     }
     return r
   })
@@ -163,7 +169,9 @@ function facesOf(b: Box, shape?: Feature, center?: { x: number, y: number }): Is
   }
   if (shape?.kind === 'tapered' && shape.splay && center) {
     const L = b.dz, off = L * Math.tan(shape.splay * Math.PI / 180), fw = b.dx * shape.foot
-    const ox = (b.x + b.dx / 2 < center.x ? -1 : 1) * off, oy = (b.y + b.dy / 2 < center.y ? -1 : 1) * off
+    const d = shape.splayDir ?? 'both'
+    const ox = d === 'depth' ? 0 : (b.x + b.dx / 2 < center.x ? -1 : 1) * off
+    const oy = d === 'length' ? 0 : (b.y + b.dy / 2 < center.y ? -1 : 1) * off
     const cx = b.x + b.dx / 2 + ox, cy = b.y + b.dy / 2 + oy
     const bx0 = cx - fw / 2, bx1 = cx + fw / 2, by0 = cy - fw / 2, by1 = cy + fw / 2
     const X = b.x + b.dx, Y = b.y + b.dy, z0 = b.z, z1 = b.z + L

@@ -25,6 +25,8 @@ a plan that looks generic or "close enough" makes us look like a cheap knockoff,
 
 The first images are the customer's photos. The last two are our drawings of the design: a front view and a 3D view.
 Our drawings are simple line drawings; ignore color, wood grain, finish, hardware styling and camera angle.
+A store's photos can include other pieces or versions (a different base, chairs). Judge against the photos that match the
+store's dimension drawing, which shows the exact piece.
 
 Compare the build, part by part:
 - overall proportions (length to height to depth)
@@ -77,7 +79,7 @@ export async function matchCheck(client: Anthropic, model: string, photos: Loade
       measurements.length ? `Store measurements:\n${measurements.join('\n')}` : ''
     ].filter(Boolean).join('\n\n') }
   ]
-  const out = await askTool(client, { model, max_tokens: 1200, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
+  const out = await askTool(client, { model, max_tokens: 3000, system: RULES, tools: [tool], messages: [{ role: 'user', content }] }, tool.name)
   return normalizeMatch(out)
 }
 

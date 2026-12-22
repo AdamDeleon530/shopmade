@@ -46,11 +46,12 @@ export function cleanShape(style: TableSpec['legs']['style'], shape: LegShape | 
     return { topBlock, footBlock, profile }
   }
   const splay = c(shape?.splay, 0, 12, 0)
+  const splayDir = (['length', 'depth', 'both'] as const).includes(shape?.splayDir as any) ? shape!.splayDir! : 'both'
   if (style === 'tapered') {
     const taperStart = c(shape?.taperStart, 0.3, 1 - apronFrac, 1 - apronFrac - 0.03)
-    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65), ...(splay >= 1 ? { splay } : {}) }
+    return { topBlock: 1 - taperStart, footBlock: 0, taperStart, foot: c(shape?.foot, 0.45, 0.9, 0.65), ...(splay >= 1 ? { splay, splayDir } : {}) }
   }
-  if (style === 'square' && splay >= 1) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, splay }
+  if (style === 'square' && splay >= 1) return { topBlock: 0, footBlock: 0, taperStart: 1, foot: 1, splay, splayDir }
   return undefined
 }
 
@@ -137,12 +138,17 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
   const apronFrac = spec.apron ? (spec.apron.height + 0.5) / legH : 0.12
   const shape = cleanShape(spec.legs.style, spec.legs.shape, apronFrac)
   // Splayed feet must stay under the top: limit the lean to the overhang
-  const maxSplay = Math.atan(Math.max(0, Math.min(oe, os) - 0.5) / legH) * 180 / Math.PI
+  const dir = shape?.splayDir ?? 'both'
+  const room = dir === 'length' ? oe : dir === 'depth' ? os : Math.min(oe, os)
+  const maxSplay = Math.atan(Math.max(0, room - 0.5) / legH) * 180 / Math.PI
   const splay = shape?.splay ? Math.round(Math.min(shape.splay, maxSplay) * 2) / 2 : 0
-  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot!, ...(splay ? { splay } : {}) }] : []
+  const legFeatures: Feature[] = shape?.profile ? [{ kind: 'turned', shape }] : shape?.taperStart ? [{ kind: 'tapered', start: shape.taperStart, foot: shape.foot!, ...(splay ? { splay, splayDir: dir } : {}) }] : []
   const tanA = Math.tan(splay * Math.PI / 180)
-  const legLen = splay ? r16(legH * Math.sqrt(1 + 2 * tanA * tanA)) : r16(legH)
-  const splayNote = splay ? ` Legs lean out ${splay}° both ways toward their corner: cut the top and foot at ${splay}° in both directions (a compound cut) so they sit flat.` : ''
+  const axes = dir === 'both' ? 2 : 1
+  const legLen = splay ? r16(legH * Math.sqrt(1 + axes * tanA * tanA)) : r16(legH)
+  const splayNote = !splay ? '' : dir === 'both'
+    ? ` Legs lean out ${splay}° both ways toward their corner: cut the top and foot at ${splay}° in both directions (a compound cut) so they sit flat.`
+    : ` Legs lean out ${splay}° toward the ${dir === 'length' ? 'ends' : 'sides'} of the table: cut the top and foot at ${splay}° so they sit flat.`
   if (spec.legs.style === 'turned') {
     parts.push({ name: 'Turned legs (buy)', features: legFeatures, qty: 4, stock: { kind: 'buy', name: `turned leg ${fmtIn(s)} x ${fmtIn(Math.ceil(legH + 1), '')}"`, material: TIERS[tier].post.material, t: s, w: s },
       t: s, w: s, l: r16(legH), make: 'buy', notes: `Buy pre-turned legs at least ${fmtIn(legH + 1)} long and trim to ${fmtIn(legH)}, or turn your own on a lathe.`,
@@ -309,7 +315,7 @@ export function buildTable(spec: TableSpec, tier: Tier, joinery: Joinery, o: Tab
       : spec.legs.style === 'panel' ? `Glue up the two end panels and cut them to ${fmtIn(Ly)} x ${fmtIn(legH)}.`
       : spec.legs.style === 'sled' ? 'Cut the sled posts, feet and top rails. Build each end frame: posts on the foot, top rail across, glued and screwed or doweled. Check it is square.'
       : `Cut the legs to ${fmtIn(legH)}.`,
-    splay ? `Cut the ${splay}° compound angle at the top and foot of each leg.` : '',
+    splay ? `Cut the ${splay}° ${dir === 'both' ? 'compound ' : ''}angle at the top and foot of each leg.` : '',
     mortise ? 'Lay out and cut the mortises in the legs (see the leg drawing), then the tenons on the aprons and rails. Fit each joint.' : joinery === 'pocket' ? 'Drill pocket holes in each end of every apron and rail, on the inside face.' : joinery === 'dowels' ? 'Drill the dowel holes with a jig, matching each apron end to its leg.' : 'Pre-drill the screw holes through the legs.',
     shape?.taperStart && shape.foot! < 1 ? (splay ? 'Taper all four faces of each leg.' : 'Taper the two inside faces of each leg.') : '',
     endFrames ? '' : `Glue up the two end assemblies (legs, end aprons${stretcherInfo ? ', stretchers' : ''}) first. Let them dry.`,
