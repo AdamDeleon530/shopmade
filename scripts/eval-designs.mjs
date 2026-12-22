@@ -31,7 +31,7 @@ const cases = (process.argv.slice(2).length ? process.argv.slice(2) : JSON.parse
 const get = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o)
 /**
  * Score a design against its answer key. A key's value is an exact value, [target, tolerance] for numbers,
- * or a list of allowed values. floorSpread.* is measured from the design (legs outside to outside at the floor).
+ * or a list of allowed values, or "present" (any value).  floorSpread.* is measured from the design (legs outside to outside at the floor).
  */
 function score(spec, expect) {
   const results = []
@@ -48,7 +48,8 @@ function score(spec, expect) {
   for (const [key, want] of Object.entries(expect ?? {})) {
     const got = key in derived ? derived[key] : get(spec, key)
     let ok
-    if (Array.isArray(want) && want.length === 2 && typeof want[0] === 'number' && typeof want[1] === 'number') ok = typeof got === 'number' && Math.abs(got - want[0]) <= want[1]
+    if (want === 'present') ok = got != null && got !== false
+    else if (Array.isArray(want) && want.length === 2 && typeof want[0] === 'number' && typeof want[1] === 'number') ok = typeof got === 'number' && Math.abs(got - want[0]) <= want[1]
     else if (Array.isArray(want)) ok = want.some(w => (w === null ? got == null : got === w))
     else ok = want === null ? got == null : got === want
     results.push({ key, want, got: typeof got === 'number' ? Math.round(got * 100) / 100 : got, ok })

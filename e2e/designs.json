@@ -75,5 +75,58 @@
       "depth": 15,
       "height": 18
     }
+  },
+  {
+    "url": "https://www.castlery.com/us/products/vincent-dining-table-oak?length=1_8m",
+    "name": "Castlery Vincent oak table, 71 in: round splayed tapered legs, curved brackets, soft rounded corners",
+    "expect": {
+      "kind": "table",
+      "use": "dining",
+      "size.width": [
+        70.9,
+        1
+      ],
+      "size.depth": [
+        31.5,
+        1
+      ],
+      "size.height": [
+        29.9,
+        0.5
+      ],
+      "top.thick": [
+        1.6,
+        0.2
+      ],
+      "top.corner": [
+        6,
+        4
+      ],
+      "top.edge": "round",
+      "legs.style": "tapered",
+      "legs.shape.section": [
+        "round",
+        "oval"
+      ],
+      "legs.shape.bracket": "present",
+      "legs.shape.splay": [
+        7,
+        3
+      ],
+      "legs.shape.splayDir": [
+        "length",
+        "both"
+      ],
+      "legs.shape.foot": [
+        0.65,
+        0.15
+      ],
+      "legs.size": [
+        2.25,
+        0.5
+      ],
+      "stretchers": "none",
+      "lowerShelf": null
+    }
   }
 ]
