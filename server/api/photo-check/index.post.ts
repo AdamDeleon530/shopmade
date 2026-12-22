@@ -3,7 +3,7 @@ import { and, count, eq, gt } from 'drizzle-orm'
 import type { PhotoCheck } from '#shared/types/photoCheck'
 import type { ProductDimensions } from '#shared/types/product'
 import { fetchImage, imageFromDataUrl, type LoadedImage } from '../../utils/safeFetch'
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { desc } from 'drizzle-orm'
 /** Bump when the photo readers change in a way that should re-read cached store links */
 const READER_VERSION = 3
@@ -64,7 +64,11 @@ export default defineEventHandler(async (event): Promise<PhotoCheck & { cached: 
   const [mine] = await db.select({ n: count() }).from(schema.photoChecks).where(and(eq(schema.photoChecks.requester, requester), gt(schema.photoChecks.createdAt, since)))
   const [site] = await db.select({ n: count() }).from(schema.photoChecks).where(gt(schema.photoChecks.createdAt, since))
   const limit = Number(user ? config.photoChecksPerDay : config.photoChecksPerVisitor)
-  if ((mine?.n ?? 0) >= limit) {
+  // Our own test runs (scripts/eval-designs.mjs) send a private token and skip the per-person limit; the site cap still holds
+  const evalToken = process.env.EVAL_TOKEN
+  const sent = getHeader(event, 'x-shopmade-eval')
+  const isEval = !!evalToken && evalToken.length >= 32 && !!sent && sent.length === evalToken.length && timingSafeEqual(Buffer.from(sent), Buffer.from(evalToken))
+  if (!isEval && (mine?.n ?? 0) >= limit) {
     throw createError({ statusCode: 429, statusMessage: user ? `You've used today's ${limit} photo checks. More open up tomorrow.` : `You've used today's ${limit} free photo checks. Sign in for more, or come back tomorrow.` })
   }
   if ((site?.n ?? 0) >= Number(config.photoChecksSiteCap)) {

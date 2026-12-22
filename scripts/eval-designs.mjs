@@ -19,7 +19,8 @@ const env = Object.fromEntries((existsSync('.env.e2e') ? await readFile('.env.e2
 const BASE = process.env.SHOPMADE_URL || env.SHOPMADE_URL || 'https://shopmade.vercel.app'
 const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET || env.VERCEL_AUTOMATION_BYPASS_SECRET
 if (!BYPASS) { console.error('Add VERCEL_AUTOMATION_BYPASS_SECRET to .env.e2e first.'); process.exit(1) }
-const headers = { 'content-type': 'application/json', 'x-vercel-protection-bypass': BYPASS }
+const EVAL_TOKEN = process.env.EVAL_TOKEN || env.EVAL_TOKEN
+const headers = { 'content-type': 'application/json', 'x-vercel-protection-bypass': BYPASS, ...(EVAL_TOKEN ? { 'x-shopmade-eval': EVAL_TOKEN } : {}) }
 
 // Each case: a link, and optionally an answer key of facts a correct design must have
 const cases = (process.argv.slice(2).length ? process.argv.slice(2) : JSON.parse(await readFile('e2e/designs.json', 'utf8')))
